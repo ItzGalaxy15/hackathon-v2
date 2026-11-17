@@ -1,14 +1,25 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public class MenuManager : MonoBehaviour
 {
     public void StartGame()
     {
-        Debug.Log("Start knop geklikt");
+        SceneManager.LoadScene("SampleScene");
+    }
+
+    public void BackToMenu()
+    {
+        SceneManager.LoadScene("Nimrod");
     }
 
     public void QuitGame()
     {
-        Debug.Log("Quit knop geklikt");
+        Application.Quit();
+        Debug.Log("Game afgesloten!");
+
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#endif
     }
 }
