@@ -1,0 +1,54 @@
+using System;
+using System.Collections;
+using UnityEngine;
+
+// Stroke log in the Supabase table "strokes". One row per finished stroke.
+// Points are UVs (0-1) on one side, so strokes stay sharp at any texture size.
+public static class SupabaseStrokes
+{
+    [Serializable] class StrokeRow { public string cube_id; public int side; public string player_id; public string color; public int radius; public Vector2[] points; }
+    [Serializable] class StrokeRead { public int side; public string color; public int radius; public Vector2[] points; }
+    [Serializable] class StrokeList { public StrokeRead[] items; }
+
+    public static IEnumerator Save(SupabaseConfig cfg, PaintableCube cube, int side, string playerId, Color color, int radius, Vector2[] points)
+    {
+        if (cfg == null || !cfg.IsSet) yield break;
+
+        var row = new StrokeRow
+        {
+            cube_id = cube.CubeId, side = side, player_id = playerId,
+            color = ColorUtility.ToHtmlStringRGB(color), radius = radius, points = points
+        };
+        var resp = new SupabaseSideClaims.Resp();
+        yield return SupabaseSideClaims.Post(cfg, "strokes", JsonUtility.ToJson(row), resp);
+        if (resp.Code != 201 && resp.Code != 200)
+            Debug.LogWarning("Stroke save failed (HTTP " + resp.Code + "): " + resp.Body);
+    }
+
+    // Loads every stroke of a cube (all sides, in order) and replays it onto the textures.
+    public static IEnumerator Load(SupabaseConfig cfg, PaintableCube cube)
+    {
+        if (cfg == null || !cfg.IsSet)
+        {
+            cube.RemoteLoaded = true;
+            yield break;
+        }
+
+        var resp = new SupabaseSideClaims.Resp();
+        yield return SupabaseSideClaims.Get(cfg, $"strokes?cube_id=eq.{cube.CubeId}&select=side,color,radius,points&order=id.asc", resp);
+        if (resp.Code != 200)
+        {
+            Debug.LogWarning("Stroke load failed (HTTP " + resp.Code + "): " + resp.Body);
+            yield break; // not marked loaded, so the next E press tries again
+        }
+
+        var list = JsonUtility.FromJson<StrokeList>("{\"items\":" + resp.Body + "}");
+        if (list?.items != null)
+        {
+            foreach (var s in list.items)
+                if (ColorUtility.TryParseHtmlString("#" + s.color, out Color c))
+                    cube.ReplayStroke(s.side, s.points, c, s.radius);
+        }
+        cube.RemoteLoaded = true;
+    }
+}
