@@ -1175,6 +1175,14 @@ PrefabInstance:
       propertyPath: m_Layer
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 2901767319784933522, guid: 0d42f44e466835a419af3d971ce15b8d, type: 3}
+      propertyPath: jump
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2901767319784933522, guid: 0d42f44e466835a419af3d971ce15b8d, type: 3}
+      propertyPath: sprint
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 4529820462845862439, guid: 0d42f44e466835a419af3d971ce15b8d, type: 3}
       propertyPath: MoveSpeed
       value: 5
@@ -2634,7 +2642,8 @@ MonoBehaviour:
   paintOneSideOnly: 0
   cubeId: f9afc5d0c0e94a729f95433775e57db3
   RemoteLoaded: 0
-  finishEffects: []
+  finishEffects:
+  - {fileID: 4870856181499625084, guid: 8d94ef051211bd64d9ab4239e9eb3ecf, type: 3}
 --- !u!1 &423195264
 GameObject:
   m_ObjectHideFlags: 0
