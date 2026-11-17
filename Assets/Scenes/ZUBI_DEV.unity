@@ -2579,22 +2579,15 @@ MonoBehaviour:
   m_GameObject: {fileID: 411757607}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e1646642506ed9b4fa6a28ef4daaf648, type: 3}
+  m_Script: {fileID: 11500000, guid: 9466e734bdba45d4084a098b6bc8dd2b, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::StarterAssets.CubePaintTool
-  reach: 5
-  aimRadius: 0.2
-  aimDistance: 100
-  paintViewDistance: 10
-  brushRadius: 10
-  palette:
-  - {r: 1, g: 0, b: 0, a: 1}
-  - {r: 0, g: 1, b: 0, a: 1}
-  - {r: 0, g: 0, b: 1, a: 1}
-  - {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
-  - {r: 1, g: 1, b: 1, a: 1}
-  - {r: 0, g: 0, b: 0, a: 1}
-  config: {fileID: 11400000, guid: a9e545fb308c1bf43a8d6eca3a1ee40e, type: 2}
+  m_EditorClassIdentifier: Assembly-CSharp::PaintableCube
+  paintOneSideOnly: 0
+  cubeId: 6009fd2af87641d3a412df7fde31d991
+  RemoteLoaded: 0
+  finishEffects:
+  - {fileID: 0}
+  effectLifetime: 10
 --- !u!1 &423195264
 GameObject:
   m_ObjectHideFlags: 0
@@ -4269,15 +4262,15 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 66.60513
+      value: 65.35
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.86
+      value: 9.02
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 72.10103
+      value: 57.55
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       propertyPath: m_LocalRotation.w
@@ -11645,6 +11638,69 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 1872328596859306712, guid: 9a326c21925f15e41b3148b0c55dcb2b, type: 3}
   m_PrefabInstance: {fileID: 1505667136}
   m_PrefabAsset: {fileID: 0}
+--- !u!1001 &1512924766
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8700617353114198275, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 66.73
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.00007544039
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 67.29
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+      propertyPath: m_Name
+      value: origami bird with animation
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects:
+    - {fileID: 65702495048144492, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+    - {fileID: -8700617353114198275, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 66ea217236d509447ae0a28b42889364, type: 3}
 --- !u!1001 &1515260694
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -15397,3 +15453,4 @@ SceneRoots:
   - {fileID: 268954061}
   - {fileID: 621204379}
   - {fileID: 950277036}
+  - {fileID: 1512924766}
