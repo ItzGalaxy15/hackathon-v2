@@ -3,7 +3,7 @@ using System.Collections;
 using UnityEngine;
 
 // Stroke log in the Supabase table "strokes". One row per finished stroke.
-// Points are UVs (0-1) on one side, so strokes stay sharp at any texture size.
+// Points are UVs (0-1) on the object's paint layout, so strokes stay sharp at any texture size.
 public static class SupabaseStrokes
 {
     [Serializable] class StrokeRow { public string cube_id; public int side; public string player_id; public string color; public int radius; public Vector2[] points; }
@@ -25,7 +25,7 @@ public static class SupabaseStrokes
             Debug.LogWarning("Stroke save failed (HTTP " + resp.Code + "): " + resp.Body);
     }
 
-    // Loads every stroke of a cube (all sides, in order) and replays it onto the textures.
+    // Loads every stroke of an object (in order) and replays it onto its texture.
     public static IEnumerator Load(SupabaseConfig cfg, PaintableCube cube)
     {
         if (cfg == null || !cfg.IsSet)
@@ -47,7 +47,7 @@ public static class SupabaseStrokes
         {
             foreach (var s in list.items)
                 if (ColorUtility.TryParseHtmlString("#" + s.color, out Color c))
-                    cube.ReplayStroke(s.side, s.points, c, s.radius);
+                    cube.ReplayStroke(s.points, c, s.radius);
         }
         cube.RemoteLoaded = true;
     }

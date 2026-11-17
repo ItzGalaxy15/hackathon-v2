@@ -12,5 +12,5 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f61428e80e995bf49b54cd4bfb2b9f9e, type: 3}
   m_Name: SupabaseConfig
   m_EditorClassIdentifier: Assembly-CSharp::SupabaseConfig
-  url: 
-  anonKey: 
+  url: https://rirjsiaxpcwutyokurrq.supabase.co
+  anonKey: sb_publishable_enbLhrpBubnJYVO2Y3WyfA_bAwtBgsN

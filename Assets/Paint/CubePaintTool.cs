@@ -6,8 +6,10 @@ using UnityEngine.InputSystem;
 namespace StarterAssets
 {
     // Put on the Player (same object as ThirdPersonController).
-    // Look at a cube, press E: a random side is picked and shown head-on in 2D.
-    // LMB draws with the cursor on that side only. 1-6 pick color. E or Esc exits.
+    // Look at a PaintableCube and press E.
+    //   One side mode: you get your own side (head-on 2D view); only that side paints.
+    //   Whole object mode: the whole object paints, no side claims.
+    // LMB draws with the cursor. 1-6 pick color. E or Esc exits.
     public class CubePaintTool : MonoBehaviour
     {
         [SerializeField] float reach = 5f;
@@ -40,12 +42,16 @@ namespace StarterAssets
         bool _paintMode;
         bool _claiming;
         int _color;
-        PaintableCube _paintCube;   // the cube this paint session is on
-        int _paintFace = -1;        // the side picked at random for this session
+        PaintableCube _paintCube;   // the object this paint session is on
+        int _paintFace = -1;        // the side for this session (0 in whole object mode)
         bool _hasLast;
         readonly List<Vector2> _points = new List<Vector2>(); // UVs of the stroke in progress
         Color _strokeColor;
         Vector2 _lastUv;
+
+        // Whole-object paint camera: orbits the object around _orbitCenter.
+        float _orbitYaw, _orbitPitch, _orbitDistance;
+        Vector3 _orbitCenter;
 
         void Awake()
         {
@@ -79,12 +85,13 @@ namespace StarterAssets
                     return;
                 }
 
-                // Hold the body still in the 2D view.
+                // Hold the body still while painting.
                 if (_input != null)
                 {
                     _input.look = Vector2.zero;
                     _input.move = Vector2.zero;
                 }
+                if (!_paintCube.OneSide) OrbitPaintCamera(mouse);
 
                 for (int i = 0; i < ColorKeys.Length && i < palette.Length; i++)
                     if (kb[ColorKeys[i]].wasPressedThisFrame) _color = i;
@@ -97,12 +104,12 @@ namespace StarterAssets
                 else
                 {
                     Ray ray = _cam.ScreenPointToRay(mouse.position.ReadValue());
-                    bool hit = TryHit(ray, out var cube, out int face, out Vector2 uv);
-                    if (hit && cube == _paintCube && face == _paintFace)
+                    bool hit = TryHit(ray, out var cube, out int side, out Vector2 uv);
+                    if (hit && cube == _paintCube && (!cube.OneSide || side == _paintFace))
                     {
                         if (_points.Count == 0) _strokeColor = palette[_color]; // color fixed per stroke
                         Vector2 prev = _hasLast ? _lastUv : uv;
-                        _paintCube.Paint(_paintFace, prev, uv, _strokeColor, brushRadius);
+                        _paintCube.Paint(prev, uv, _strokeColor, brushRadius);
                         if (_points.Count == 0 || Vector2.Distance(_points[_points.Count - 1], uv) > 0.001f)
                             _points.Add(uv);
                         _lastUv = uv;
@@ -110,7 +117,7 @@ namespace StarterAssets
                     }
                     else
                     {
-                        FlushStroke(); // cursor left the side: the stroke ends here
+                        FlushStroke(); // cursor left the painted area: the stroke ends here
                         _hasLast = false;
                     }
                 }
@@ -119,16 +126,17 @@ namespace StarterAssets
             {
                 if (_claiming) return;
                 if (TryHit(CenterRay(), out var cube, out _, out _)) StartCoroutine(BeginPaint(cube));
-                else Debug.LogWarning("CubePaintTool: E pressed, no paintable cube side in reach (" + reach + "m).");
+                else Debug.LogWarning("CubePaintTool: E pressed, no paintable object in reach (" + reach + "m).");
             }
         }
 
         Ray CenterRay() => _cam.ScreenPointToRay(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
 
-        // Finds the nearest paintable side within a small sphere around the aim ray.
-        bool TryHit(Ray ray, out PaintableCube cube, out int face, out Vector2 uv)
+        // Finds the nearest paintable surface within a small sphere around the aim ray.
+        // Returns the object, the side under the aim (0 in whole object mode) and the UV there.
+        bool TryHit(Ray ray, out PaintableCube cube, out int side, out Vector2 uv)
         {
-            cube = null; face = -1; uv = default;
+            cube = null; side = -1; uv = default;
             float best = float.MaxValue;
             Vector3 point = default;
             Collider bestCol = null;
@@ -136,29 +144,29 @@ namespace StarterAssets
             {
                 if (hit.distance >= best) continue;
                 var c = hit.collider.GetComponentInParent<PaintableCube>();
-                if (c == null) continue;
-                int f = c.FaceIndex(hit.collider);
-                if (f < 0) continue;
+                if (c == null || !c.CanPaint || !c.OwnsCollider(hit.collider)) continue;
                 best = hit.distance; point = hit.point; bestCol = hit.collider;
-                cube = c; face = f;
+                cube = c;
             }
             if (cube == null) return false;
+
             // Reach is measured from the Player, not the camera (the camera can sit far behind).
             if (Vector3.Distance(point, transform.position) > reach)
             {
-                cube = null; face = -1;
+                cube = null;
                 return false;
             }
 
-            // SphereCast gives no UV, so raycast at the same spot to read it.
+            // SphereCast gives no UV or triangle, so raycast at the same spot to read them.
             Vector3 dir = point - ray.origin;
             foreach (var r in Physics.RaycastAll(ray.origin, dir.normalized, dir.magnitude + 0.1f))
             {
                 if (r.collider != bestCol) continue;
+                side = cube.SideOf(r.collider, r.triangleIndex);
                 uv = r.textureCoord;
                 return true;
             }
-            cube = null; face = -1;
+            cube = null;
             return false;
         }
 
@@ -168,13 +176,17 @@ namespace StarterAssets
             if (!cube.RemoteLoaded)
                 yield return StartCoroutine(SupabaseStrokes.Load(config, cube));
 
-            int side = -1;
-            yield return StartCoroutine(SupabaseSideClaims.Claim(config, cube, PlayerId, s => side = s));
+            int side = 0; // whole object mode: no claim
+            if (cube.OneSide)
+            {
+                side = -1;
+                yield return StartCoroutine(SupabaseSideClaims.Claim(config, cube, PlayerId, s => side = s));
+            }
             _claiming = false;
 
             if (side < 0)
             {
-                Debug.LogWarning("CubePaintTool: all sides of this cube are taken.");
+                Debug.LogWarning("CubePaintTool: all sides of this object are taken.");
                 yield break;
             }
             StartSession(cube, side);
@@ -184,16 +196,36 @@ namespace StarterAssets
         {
             _paintMode = true;
             _paintCube = cube;
-            _paintFace = side; // your side on this cube
+            _paintFace = side;
             _hasLast = false;
 
-            cube.GetFaceView(_paintFace, paintViewDistance, out Vector3 pos, out Quaternion rot, out float halfHeight);
-            _paintCam.transform.SetPositionAndRotation(pos, rot);
-            _paintCam.orthographicSize = halfHeight;
-            _playerCam.enabled = false;
-            _paintCam.enabled = true;
-            _cam = _paintCam;
+            if (cube.OneSide)
+            {
+                // Head-on 2D view of your side.
+                cube.GetFaceView(side, paintViewDistance, out Vector3 pos, out Quaternion rot, out float halfHeight);
+                _paintCam.transform.SetPositionAndRotation(pos, rot);
+                _paintCam.orthographicSize = halfHeight;
+                _playerCam.enabled = false;
+                _paintCam.enabled = true;
+                _cam = _paintCam;
+            }
+            else
+            {
+                // Whole object: zoom in and orbit the object (RMB rotates, wheel zooms).
+                cube.GetOrbitView(out _orbitCenter, out float radius);
+                _orbitDistance = Mathf.Max(radius * 2.5f, 0.5f);
+                Quaternion look = Quaternion.LookRotation(-(_playerCam.transform.position - _orbitCenter).normalized);
+                _orbitYaw = look.eulerAngles.y;
+                _orbitPitch = Mathf.DeltaAngle(0f, look.eulerAngles.x);
+                _paintCam.orthographic = false;
+                _paintCam.fieldOfView = 50f;
+                _playerCam.enabled = false;
+                _paintCam.enabled = true;
+                _cam = _paintCam;
+                UpdateOrbitCamera();
+            }
 
+            SetPlayerVisible(false); // the Player must not block the camera
             Cursor.lockState = CursorLockMode.None; // mouse becomes the brush
             Cursor.visible = true;
         }
@@ -206,9 +238,35 @@ namespace StarterAssets
             _points.Clear();
         }
 
+        void OrbitPaintCamera(Mouse mouse)
+        {
+            if (mouse.rightButton.isPressed)
+            {
+                Vector2 d = mouse.delta.ReadValue();
+                _orbitYaw += d.x * 0.2f;
+                _orbitPitch = Mathf.Clamp(_orbitPitch - d.y * 0.2f, -80f, 80f);
+            }
+            float scroll = mouse.scroll.ReadValue().y;
+            if (scroll != 0) _orbitDistance = Mathf.Max(0.3f, _orbitDistance * (1f - Mathf.Sign(scroll) * 0.1f));
+            UpdateOrbitCamera();
+        }
+
+        void UpdateOrbitCamera()
+        {
+            Quaternion rot = Quaternion.Euler(_orbitPitch, _orbitYaw, 0f);
+            Vector3 pos = _orbitCenter - rot * Vector3.forward * _orbitDistance;
+            _paintCam.transform.SetPositionAndRotation(pos, rot);
+        }
+
+        void SetPlayerVisible(bool visible)
+        {
+            foreach (var r in transform.root.GetComponentsInChildren<Renderer>(true)) r.enabled = visible;
+        }
+
         void ExitPaint()
         {
             FlushStroke();
+            SetPlayerVisible(true);
             _paintMode = false;
             _paintCube = null;
             _paintFace = -1;
@@ -226,7 +284,9 @@ namespace StarterAssets
         {
             if (_paintMode)
             {
-                GUI.Label(new Rect(16, 16, 600, 24), "PAINT side " + _paintFace + "  LMB draw with cursor  1-6 color  E / Esc exit");
+                string mode = _paintCube != null && _paintCube.OneSide ? "side " + _paintFace : "whole object";
+                string hint = _paintCube != null && _paintCube.OneSide ? "" : "  RMB + mouse: rotate camera";
+                GUI.Label(new Rect(16, 16, 600, 24), "PAINT " + mode + "  LMB draw with cursor  1-6 color" + hint + "  E / Esc exit");
                 for (int i = 0; i < palette.Length; i++)
                 {
                     var old = GUI.color;
