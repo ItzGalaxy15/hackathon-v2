@@ -8,7 +8,7 @@ using UnityEngine;
 // paintOneSideOnly OFF: anyone can paint any side; the camera can rotate with RMB.
 public class PaintableCube : MonoBehaviour
 {
-    const int TextureSize = 512;
+    internal const int TextureSize = 512;
     const float CellMargin = 0.02f;
 
     [Tooltip("ON: each side is claimed by one player. OFF: the whole object is one paint area. OFF by default.")]
@@ -26,6 +26,9 @@ public class PaintableCube : MonoBehaviour
     Material _material;
     Collider[] _colliders = new Collider[0];
     int[][] _triSides = new int[0][];   // per mesh: side (0-5) of each triangle
+    Vector3[] _meshBoundsSizes = new Vector3[0];
+    int _cols;
+    int _rows;
     Bounds _worldBounds;
 
     // True once strokes from the database were replayed onto this object.
@@ -36,9 +39,86 @@ public class PaintableCube : MonoBehaviour
 
     // Whether this object is claimed and painted per side.
     public bool OneSide => paintOneSideOnly && CanPaint;
+    public Bounds WorldBounds => _worldBounds;
 
     // True if this collider belongs to one of this object's paintable meshes.
     public bool OwnsCollider(Collider col) => System.Array.IndexOf(_colliders, col) >= 0;
+
+    // Afstand tot de dichtstbijzijnde mesh-collider.
+    public float DistanceTo(Vector3 point)
+    {
+        float closestDistance = float.MaxValue;
+        foreach (Collider col in _colliders)
+        {
+            if (col == null) continue;
+            float distance = Vector3.Distance(point, col.ClosestPoint(point));
+            if (distance < closestDistance) closestDistance = distance;
+        }
+        BoxCollider boundsCollider = GetComponent<BoxCollider>();
+        if (boundsCollider != null)
+        {
+            float distance = Vector3.Distance(point, boundsCollider.ClosestPoint(point));
+            if (distance < closestDistance) closestDistance = distance;
+        }
+        return closestDistance;
+    }
+
+    // Zoekt het dichtstbijzijnde raakpunt op de beschilderbare meshes.
+    public bool TryRaycast(Ray ray, float maxDistance, out RaycastHit closestHit)
+    {
+        closestHit = default;
+        if (!CanPaint) return false;
+        float closestDistance = maxDistance;
+        bool foundHit = false;
+        foreach (Collider col in _colliders)
+        {
+            if (col == null || !col.Raycast(ray, out RaycastHit hit, maxDistance) ||
+                hit.distance >= closestDistance) continue;
+            closestDistance = hit.distance;
+            closestHit = hit;
+            foundHit = true;
+        }
+        return foundHit;
+    }
+
+    // Rekent de penseelradius in wereldunits om naar pixels in de zijdecel.
+    public int GetBrushRadiusPixels(float worldRadius, Collider col, int side)
+    {
+        int meshIndex = System.Array.IndexOf(_colliders, col);
+        MeshCollider meshCollider = col as MeshCollider;
+        if (meshIndex < 0 || meshCollider == null || meshCollider.sharedMesh == null ||
+            side < 0 || side >= 6 || _cols == 0 || _rows == 0)
+        {
+            return 1;
+        }
+
+        Vector3 size = _meshBoundsSizes[meshIndex];
+        Vector3 scale = transform.lossyScale;
+        float uWorld;
+        float vWorld;
+        switch (side / 2)
+        {
+            case 0:
+                uWorld = size.z * Mathf.Abs(scale.z);
+                vWorld = size.y * Mathf.Abs(scale.y);
+                break;
+            case 1:
+                uWorld = size.x * Mathf.Abs(scale.x);
+                vWorld = size.z * Mathf.Abs(scale.z);
+                break;
+            default:
+                uWorld = size.x * Mathf.Abs(scale.x);
+                vWorld = size.y * Mathf.Abs(scale.y);
+                break;
+        }
+
+        float cellWidth = TextureSize / (float)_cols * (1f - 2f * CellMargin);
+        float cellHeight = TextureSize / (float)_rows * (1f - 2f * CellMargin);
+        float pixelsPerWorldUnit = Mathf.Min(
+            cellWidth / Mathf.Max(uWorld, 0.0001f),
+            cellHeight / Mathf.Max(vWorld, 0.0001f));
+        return Mathf.Max(1, Mathf.RoundToInt(worldRadius * pixelsPerWorldUnit));
+    }
 
     void OnValidate()
     {
@@ -70,9 +150,12 @@ public class PaintableCube : MonoBehaviour
         int cells = filters.Count * 6;
         int cols = Mathf.CeilToInt(Mathf.Sqrt(cells));
         int rows = Mathf.CeilToInt(cells / (float)cols);
+        _cols = cols;
+        _rows = rows;
 
         _colliders = new Collider[filters.Count];
         _triSides = new int[filters.Count][];
+        _meshBoundsSizes = new Vector3[filters.Count];
         for (int i = 0; i < filters.Count; i++)
         {
             var f = filters[i];
@@ -83,7 +166,9 @@ public class PaintableCube : MonoBehaviour
             if (CanPaint)
             {
                 _triSides[i] = new int[0];
-                Mesh layout = BuildSideLayout(f.sharedMesh, i * 6, cols, rows, out _triSides[i]);
+                Matrix4x4 meshToRoot = transform.worldToLocalMatrix * f.transform.localToWorldMatrix;
+                Mesh layout = BuildSideLayout(f.sharedMesh, i * 6, cols, rows, meshToRoot,
+                    out _triSides[i], out _meshBoundsSizes[i]);
                 f.sharedMesh = layout;
             }
             mc.sharedMesh = f.sharedMesh;
@@ -93,6 +178,7 @@ public class PaintableCube : MonoBehaviour
         var renderers = GetComponentsInChildren<Renderer>();
         _worldBounds = renderers.Length > 0 ? renderers[0].bounds : new Bounds(transform.position, Vector3.one);
         foreach (var r in renderers) _worldBounds.Encapsulate(r.bounds);
+        EnsureBlockingBoundsCollider(renderers);
 
         _texture = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, false); // no mips: painted pixels show at any distance
         var pixels = new Color[TextureSize * TextureSize];
@@ -107,6 +193,46 @@ public class PaintableCube : MonoBehaviour
         foreach (var r in renderers) r.sharedMaterial = _material; // one shared material for the whole object
     }
 
+    // Voegt een blokkeerbare collider toe rond geïmporteerde meshes.
+    void EnsureBlockingBoundsCollider(Renderer[] renderers)
+    {
+        if (GetComponent<BoxCollider>() != null || renderers.Length == 0) return;
+
+        Bounds localBounds = default;
+        bool hasBounds = false;
+        foreach (Renderer renderer in renderers)
+        {
+            Bounds bounds = renderer.bounds;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 worldPoint = new Vector3(
+                    (corner & 1) == 0 ? bounds.min.x : bounds.max.x,
+                    (corner & 2) == 0 ? bounds.min.y : bounds.max.y,
+                    (corner & 4) == 0 ? bounds.min.z : bounds.max.z);
+                Vector3 localPoint = transform.InverseTransformPoint(worldPoint);
+                if (hasBounds)
+                {
+                    localBounds.Encapsulate(localPoint);
+                }
+                else
+                {
+                    localBounds = new Bounds(localPoint, Vector3.zero);
+                    hasBounds = true;
+                }
+            }
+        }
+
+        if (!hasBounds) return;
+
+        BoxCollider blockingCollider = gameObject.AddComponent<BoxCollider>();
+        blockingCollider.center = localBounds.center;
+        Vector3 size = localBounds.size;
+        blockingCollider.size = new Vector3(
+            Mathf.Max(size.x, 0.05f),
+            Mathf.Max(size.y, 0.05f),
+            Mathf.Max(size.z, 0.05f));
+    }
+
     // Side of a triangle on a collider owned by this object (0 when painting is off).
     public int SideOf(Collider col, int tri)
     {
@@ -117,14 +243,28 @@ public class PaintableCube : MonoBehaviour
 
     // Copies a mesh and lays each triangle into the UV cell of its side. The cells of this mesh start at baseCell.
     // Triangles are unshared, so each side has its own UV area in the shared atlas.
-    static Mesh BuildSideLayout(Mesh src, int baseCell, int cols, int rows, out int[] triSide)
+    static Mesh BuildSideLayout(Mesh src, int baseCell, int cols, int rows, Matrix4x4 meshToRoot,
+        out int[] triSide, out Vector3 rootBoundsSize)
     {
         Vector3[] v = src.vertices;
         int[] t = src.triangles;
         Vector3[] srcNormals = src.normals;
         bool hasNormals = srcNormals != null && srcNormals.Length == v.Length;
-        Vector3 min = src.bounds.min;
-        Vector3 size = src.bounds.size;
+        Vector3[] rootVertices = new Vector3[v.Length];
+        Bounds rootBounds = new Bounds();
+        if (v.Length > 0)
+        {
+            rootVertices[0] = meshToRoot.MultiplyPoint3x4(v[0]);
+            rootBounds = new Bounds(rootVertices[0], Vector3.zero);
+            for (int i = 1; i < v.Length; i++)
+            {
+                rootVertices[i] = meshToRoot.MultiplyPoint3x4(v[i]);
+                rootBounds.Encapsulate(rootVertices[i]);
+            }
+        }
+        rootBoundsSize = rootBounds.size;
+        Vector3 min = rootBounds.min;
+        Vector3 size = rootBounds.size;
         Vector2 cellSize = new Vector2(1f / cols, 1f / rows);
 
         int triCount = t.Length / 3;
@@ -136,7 +276,9 @@ public class PaintableCube : MonoBehaviour
 
         for (int tri = 0; tri < triCount; tri++)
         {
-            Vector3 a = v[t[tri * 3]], b = v[t[tri * 3 + 1]], c = v[t[tri * 3 + 2]];
+            Vector3 a = rootVertices[t[tri * 3]];
+            Vector3 b = rootVertices[t[tri * 3 + 1]];
+            Vector3 c = rootVertices[t[tri * 3 + 2]];
             int side = DominantSide(Vector3.Cross(b - a, c - a));
             triSide[tri] = side;
 
@@ -151,7 +293,7 @@ public class PaintableCube : MonoBehaviour
                 ntri[i] = i;
                 if (hasNormals) nn[i] = srcNormals[t[i]];
 
-                Vector2 q = PlanarCoords(side, p, min, size);
+                Vector2 q = PlanarCoords(side, rootVertices[t[i]], min, size);
                 Vector2 inCell = new Vector2(
                     CellMargin + (1 - 2 * CellMargin) * q.x,
                     CellMargin + (1 - 2 * CellMargin) * q.y);
@@ -243,6 +385,29 @@ public class PaintableCube : MonoBehaviour
         _texture.Apply(false);
     }
 
+    // Schildert alleen binnen het textuurvak van deze zijde.
+    public void Paint(Vector2 prevUv, Vector2 uv, Color color, int radius, Collider col, int side)
+    {
+        if (!TryGetCellBounds(col, side, out Rect bounds)) return;
+        Line(_texture, prevUv * TextureSize, uv * TextureSize, radius, color, bounds);
+        _texture.Apply(false);
+    }
+
+    // Vervangt verf door de witte basiskleur van de textuur.
+    public void Erase(Vector2 prevUv, Vector2 uv, int radius)
+    {
+        Line(_texture, prevUv * TextureSize, uv * TextureSize, radius, Color.white);
+        _texture.Apply(false);
+    }
+
+    // Gumt alleen binnen het textuurvak van deze zijde.
+    public void Erase(Vector2 prevUv, Vector2 uv, int radius, Collider col, int side)
+    {
+        if (!TryGetCellBounds(col, side, out Rect bounds)) return;
+        Line(_texture, prevUv * TextureSize, uv * TextureSize, radius, Color.white, bounds);
+        _texture.Apply(false);
+    }
+
     // Replays a saved stroke (UV points) exactly as it was drawn.
     public void ReplayStroke(Vector2[] points, Color color, int radius)
     {
@@ -260,16 +425,29 @@ public class PaintableCube : MonoBehaviour
 
     static void Line(Texture2D tex, Vector2 a, Vector2 b, int radius, Color color)
     {
+        Line(tex, a, b, radius, color, new Rect(0f, 0f, TextureSize, TextureSize));
+    }
+
+    static void Line(Texture2D tex, Vector2 a, Vector2 b, int radius, Color color, Rect bounds)
+    {
         int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) / Mathf.Max(1, radius * 0.5f)));
         for (int s = 0; s <= steps; s++)
-            Stamp(tex, Vector2.Lerp(a, b, s / (float)steps), radius, color);
+            Stamp(tex, Vector2.Lerp(a, b, s / (float)steps), radius, color, bounds);
     }
 
     static void Stamp(Texture2D tex, Vector2 center, int r, Color color)
     {
+        Stamp(tex, center, r, color, new Rect(0f, 0f, TextureSize, TextureSize));
+    }
+
+    static void Stamp(Texture2D tex, Vector2 center, int r, Color color, Rect bounds)
+    {
         int cx = Mathf.FloorToInt(center.x), cy = Mathf.FloorToInt(center.y);
-        int x0 = Mathf.Clamp(cx - r, 0, TextureSize - 1), x1 = Mathf.Clamp(cx + r, 0, TextureSize - 1);
-        int y0 = Mathf.Clamp(cy - r, 0, TextureSize - 1), y1 = Mathf.Clamp(cy + r, 0, TextureSize - 1);
+        int x0 = Mathf.Max(Mathf.Clamp(cx - r, 0, TextureSize - 1), Mathf.CeilToInt(bounds.xMin));
+        int x1 = Mathf.Min(Mathf.Clamp(cx + r, 0, TextureSize - 1), Mathf.CeilToInt(bounds.xMax) - 1);
+        int y0 = Mathf.Max(Mathf.Clamp(cy - r, 0, TextureSize - 1), Mathf.CeilToInt(bounds.yMin));
+        int y1 = Mathf.Min(Mathf.Clamp(cy + r, 0, TextureSize - 1), Mathf.CeilToInt(bounds.yMax) - 1);
+        if (x0 > x1 || y0 > y1) return;
         int w = x1 - x0 + 1, h = y1 - y0 + 1;
         Color[] px = tex.GetPixels(x0, y0, w, h);
         for (int j = 0; j < h; j++)
@@ -279,5 +457,24 @@ public class PaintableCube : MonoBehaviour
                 if (dx * dx + dy * dy <= r * r) px[j * w + i] = color;
             }
         tex.SetPixels(x0, y0, w, h, px);
+    }
+
+    bool TryGetCellBounds(Collider col, int side, out Rect bounds)
+    {
+        bounds = default;
+        int meshIndex = System.Array.IndexOf(_colliders, col);
+        if (meshIndex < 0 || side < 0 || side >= 6 || _cols == 0 || _rows == 0) return false;
+
+        int cell = meshIndex * 6 + side;
+        float cellWidth = TextureSize / (float)_cols;
+        float cellHeight = TextureSize / (float)_rows;
+        float marginX = cellWidth * CellMargin;
+        float marginY = cellHeight * CellMargin;
+        bounds = new Rect(
+            (cell % _cols) * cellWidth + marginX,
+            (cell / _cols) * cellHeight + marginY,
+            cellWidth - marginX * 2f,
+            cellHeight - marginY * 2f);
+        return true;
     }
 }
