@@ -215,7 +215,6 @@ RectTransform:
   m_Children:
   - {fileID: 1060447430}
   - {fileID: 833814601}
-  - {fileID: 475734879}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
@@ -346,14 +345,14 @@ Transform:
   m_GameObject: {fileID: 475734878}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -398.99136, y: -191.80309, z: 4.43141}
+  m_LocalPosition: {x: 93.17529, y: -57.303085, z: 4.43141}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1321676525}
   - {fileID: 1189286234}
   - {fileID: 1467936331}
-  m_Father: {fileID: 337491137}
+  m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &475734880
 MonoBehaviour:
@@ -402,8 +401,8 @@ Camera:
   m_GameObject: {fileID: 715751885}
   m_Enabled: 1
   serializedVersion: 2
-  m_ClearFlags: 1
-  m_BackGroundColor: {r: 0.19215687, g: 0.3019608, b: 0.4745098, a: 0}
+  m_ClearFlags: 2
+  m_BackGroundColor: {r: 0.24194746, g: 0.55345905, b: 0.17230324, a: 1}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0
@@ -707,7 +706,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 10905, guid: 0000000000000000f000000000000000, type: 0}
+  m_Sprite: {fileID: 0}
   m_Type: 1
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -1270,3 +1269,4 @@ SceneRoots:
   - {fileID: 715751888}
   - {fileID: 369896282}
   - {fileID: 337491137}
+  - {fileID: 475734879}
