@@ -76,6 +76,13 @@ namespace StarterAssets
 
         void Awake()
         {
+            // Use the A4 drawing tool when it is present to avoid two input handlers.
+            if (FindFirstObjectByType<TextureDrawer>() != null)
+            {
+                enabled = false;
+                return;
+            }
+
             // The rendering camera is the Player's camera (tag MainCamera).
             _playerCam = Camera.main ? Camera.main : transform.root.GetComponentInChildren<Camera>();
             _cam = _playerCam;
