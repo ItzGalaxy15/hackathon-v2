@@ -105,6 +105,7 @@ public class PaintableCube : MonoBehaviour
         _material = lit != null ? new Material(lit) : new Material(filters[0].GetComponent<MeshRenderer>().sharedMaterial);
         _material.mainTexture = _texture;
         foreach (var r in renderers) r.sharedMaterial = _material; // one shared material for the whole object
+        PlaySpawnEffect();
     }
 
     // Side of a triangle on a collider owned by this object (0 when painting is off).
@@ -229,6 +230,15 @@ public class PaintableCube : MonoBehaviour
         halfHeight = Mathf.Max(_worldBounds.extents.magnitude * 1.1f, 0.1f);
     }
 
+    // Spawns the spawn effect at the object's center and removes it after spawnEffectLifetime seconds.
+    void PlaySpawnEffect()
+    {
+        if (spawnEffect == null) return;
+        ParticleSystem fx = Instantiate(spawnEffect, _worldBounds.center, spawnEffect.transform.rotation, transform);
+        fx.Play(true);
+        Destroy(fx.gameObject, spawnEffectLifetime);
+    }
+
     // Center and radius of the whole object, used to frame it for painting.
     public void GetOrbitView(out Vector3 center, out float radius)
     {
@@ -240,6 +250,11 @@ public class PaintableCube : MonoBehaviour
     [SerializeField] ParticleSystem[] finishEffects = new ParticleSystem[0];
     [Tooltip("Seconds the finish effect stays before it is removed.")]
     [SerializeField] float effectLifetime = 10f;
+
+    // Effect spawned when the object starts (e.g. a sparkle on spawn).
+    [SerializeField] ParticleSystem spawnEffect;
+    [Tooltip("Seconds the spawn effect stays before it is removed.")]
+    [SerializeField] float spawnEffectLifetime = 7f;
 
     // True once the drawing is finished: no more painting on this object.
     public bool Finished { get; private set; }

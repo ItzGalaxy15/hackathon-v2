@@ -1205,7 +1205,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4546078509944342531, guid: 0d42f44e466835a419af3d971ce15b8d, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 69.75
+      value: 26.69
       objectReference: {fileID: 0}
     - target: {fileID: 4546078509944342531, guid: 0d42f44e466835a419af3d971ce15b8d, type: 3}
       propertyPath: m_LocalRotation.w
@@ -2644,6 +2644,9 @@ MonoBehaviour:
   RemoteLoaded: 0
   finishEffects:
   - {fileID: 4870856181499625084, guid: 8d94ef051211bd64d9ab4239e9eb3ecf, type: 3}
+  effectLifetime: 10
+  spawnEffect: {fileID: 5254787239846773937, guid: cf8af7759e21a7744b064dd5ff4eeeb1, type: 3}
+  spawnEffectLifetime: 7
 --- !u!1 &423195264
 GameObject:
   m_ObjectHideFlags: 0
@@ -4318,7 +4321,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 66.60513
+      value: 64.3
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       propertyPath: m_LocalPosition.y
@@ -4326,7 +4329,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 72.10103
+      value: 33.57
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       propertyPath: m_LocalRotation.w
