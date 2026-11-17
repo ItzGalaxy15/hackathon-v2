@@ -9,6 +9,20 @@ public static class SupabaseStrokes
     [Serializable] class StrokeRow { public string cube_id; public int side; public string player_id; public string color; public int radius; public Vector2[] points; }
     [Serializable] class StrokeRead { public int side; public string color; public int radius; public Vector2[] points; }
     [Serializable] class StrokeList { public StrokeRead[] items; }
+    [Serializable] class FinishRow { public string cube_id; public int effect; }
+    [Serializable] class FinishRead { public int effect; }
+    [Serializable] class FinishList { public FinishRead[] items; }
+
+    // Stores that the object is finished, with the effect that was played.
+    public static IEnumerator SaveFinish(SupabaseConfig cfg, PaintableCube cube, int effect)
+    {
+        if (cfg == null || !cfg.IsSet) yield break;
+        var row = new FinishRow { cube_id = cube.CubeId, effect = effect };
+        var resp = new SupabaseSideClaims.Resp();
+        yield return SupabaseSideClaims.Post(cfg, "finished_objects", JsonUtility.ToJson(row), resp);
+        if (resp.Code != 201 && resp.Code != 200 && resp.Code != 409) // 409: already finished
+            Debug.LogWarning("Finish save failed (HTTP " + resp.Code + "): " + resp.Body);
+    }
 
     public static IEnumerator Save(SupabaseConfig cfg, PaintableCube cube, int side, string playerId, Color color, int radius, Vector2[] points)
     {
@@ -48,6 +62,14 @@ public static class SupabaseStrokes
             foreach (var s in list.items)
                 if (ColorUtility.TryParseHtmlString("#" + s.color, out Color c))
                     cube.ReplayStroke(s.points, c, s.radius);
+        }
+        // If the object was already finished, lock it and play the same effect.
+        var fin = new SupabaseSideClaims.Resp();
+        yield return SupabaseSideClaims.Get(cfg, $"finished_objects?cube_id=eq.{cube.CubeId}&select=effect", fin);
+        if (fin.Code == 200)
+        {
+            var finList = JsonUtility.FromJson<FinishList>("{\"items\":" + fin.Body + "}");
+            if (finList?.items != null && finList.items.Length > 0) cube.Finish(finList.items[0].effect);
         }
         cube.RemoteLoaded = true;
     }

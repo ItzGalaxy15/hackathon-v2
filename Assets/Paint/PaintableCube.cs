@@ -236,6 +236,41 @@ public class PaintableCube : MonoBehaviour
         radius = _worldBounds.extents.magnitude;
     }
 
+    // Effects shown when the drawing is finished. One is picked at random (set the list in the Inspector).
+    [SerializeField] ParticleSystem[] finishEffects = new ParticleSystem[0];
+
+    // True once the drawing is finished: no more painting on this object.
+    public bool Finished { get; private set; }
+
+    // Random effect index for finishing (-1 if the list is empty).
+    public int RandomEffect() => finishEffects.Length > 0 ? Random.Range(0, finishEffects.Length) : -1;
+
+    // Locks the object and plays the chosen effect (index -1 = none). Used locally and when loading.
+    public void Finish(int effectIndex)
+    {
+        if (Finished) return;
+        Finished = true;
+        for (int i = 0; i < finishEffects.Length; i++)
+        {
+            var ps = finishEffects[i];
+            if (ps == null) continue;
+            bool on = i == effectIndex;
+            if (on)
+            {
+                // Put the effect on the object, then restart it so it plays from the start.
+                ps.transform.position = _worldBounds.center;
+                ps.gameObject.SetActive(true);
+                ps.Clear(true);
+                ps.Play(true);
+                Debug.Log("PaintableCube: finish effect '" + ps.name + "' at " + ps.transform.position + ", playing: " + ps.isPlaying, this);
+            }
+            else
+            {
+                ps.gameObject.SetActive(false);
+            }
+        }
+    }
+
     // Draws a line of stamps from prevUv to uv (UV 0-1 on the object). Pass prevUv = uv for a single dab.
     public void Paint(Vector2 prevUv, Vector2 uv, Color color, int radius)
     {

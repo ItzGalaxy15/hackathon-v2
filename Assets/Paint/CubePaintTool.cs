@@ -8,19 +8,21 @@ namespace StarterAssets
     // Put on the Player (same object as ThirdPersonController).
     // Look at a PaintableCube and press E.
     //   One side mode: you get your own side (head-on 2D view); only that side paints.
-    //   Whole object mode: the whole object paints, no side claims.
-    // LMB draws with the cursor. 1-6 pick color. E or Esc exits.
+    //   Whole object mode: the whole object paints, zoomed in; RMB orbits, wheel zooms.
+    // LMB draws with the cursor. Color wheel, value and size sliders are bottom-left. 1-6 quick colors. E or Esc exits.
     public class CubePaintTool : MonoBehaviour
     {
         [SerializeField] float reach = 5f;
         [SerializeField] float aimRadius = 0.2f; // forgiveness around the aim point
         [SerializeField] float aimDistance = 100f; // how far the camera ray searches
         [SerializeField] float paintViewDistance = 10f; // 2D camera distance from the side
-        [SerializeField] int brushRadius = 10;
+        [SerializeField] int brushRadius = 10; // starting brush size (px)
         [SerializeField] Color[] palette = { Color.red, Color.green, Color.blue, Color.yellow, Color.white, Color.black };
         [SerializeField] SupabaseConfig config; // leave empty to use local claims only
 
         const string PlayerIdKey = "PaintPlayerId";
+        const int WheelPx = 256;
+        const int MinBrush = 2, MaxBrush = 40;
 
         // Stable id for this player on this machine (for multiplayer, use the account id instead).
         static string PlayerId
@@ -36,22 +38,41 @@ namespace StarterAssets
         static readonly Key[] ColorKeys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
 
         Camera _playerCam;  // third-person camera
-        Camera _paintCam;   // orthographic head-on view of the chosen side
+        Camera _paintCam;   // side view (ortho) or orbit view (perspective)
         Camera _cam;        // camera used for aiming right now
         StarterAssetsInputs _input;
         bool _paintMode;
         bool _claiming;
-        int _color;
         PaintableCube _paintCube;   // the object this paint session is on
         int _paintFace = -1;        // the side for this session (0 in whole object mode)
         bool _hasLast;
         readonly List<Vector2> _points = new List<Vector2>(); // UVs of the stroke in progress
         Color _strokeColor;
+        int _strokeRadius;
         Vector2 _lastUv;
 
         // Whole-object paint camera: orbits the object around _orbitCenter.
         float _orbitYaw, _orbitPitch, _orbitDistance;
         Vector3 _orbitCenter;
+
+        // Brush settings from the UI.
+        Color _brushColor = Color.red;
+        float _hue, _sat = 1f, _val = 1f;
+        int _brushSize;
+        Texture2D _wheelTex;
+
+        enum Drag { None, Wheel, Value, Size }
+        Drag _drag;
+
+        // UI layout in GUI coordinates (origin top-left).
+        const int WheelSize = 240;
+        // Upper-left panel, below the PAINT label
+        const int PanelTop = 50;
+        Rect WheelRect => new Rect(20, PanelTop, WheelSize, WheelSize);
+        Rect ValueRect => new Rect(276, PanelTop, 36, WheelSize);
+        Rect PreviewRect => new Rect(326, PanelTop, 64, 64);
+        Rect SizeRect => new Rect(20, PanelTop + WheelSize + 24, 300, 22);
+        Rect FinishRect => new Rect(20, PanelTop + WheelSize + 60, 300, 40);
 
         void Awake()
         {
@@ -64,6 +85,10 @@ namespace StarterAssets
             _paintCam = go.AddComponent<Camera>();
             _paintCam.orthographic = true;
             _paintCam.enabled = false;
+
+            _brushSize = Mathf.Clamp(brushRadius, MinBrush, MaxBrush);
+            if (palette.Length > 0) SetBrushColor(palette[0]);
+            _wheelTex = BuildWheel();
         }
 
         void OnDestroy()
@@ -94,9 +119,21 @@ namespace StarterAssets
                 if (!_paintCube.OneSide) OrbitPaintCamera(mouse);
 
                 for (int i = 0; i < ColorKeys.Length && i < palette.Length; i++)
-                    if (kb[ColorKeys[i]].wasPressedThisFrame) _color = i;
+                    if (kb[ColorKeys[i]].wasPressedThisFrame) SetBrushColor(palette[i]);
 
-                if (!mouse.leftButton.isPressed)
+                // UI first: a click on the wheel or sliders never paints.
+                Vector2 gp = GuiMouse(mouse);
+                if (mouse.leftButton.wasPressedThisFrame && FinishRect.Contains(gp))
+                {
+                    FinishDrawing();
+                    return;
+                }
+                if (mouse.leftButton.wasPressedThisFrame) _drag = DragAt(gp);
+                if (!mouse.leftButton.isPressed) _drag = Drag.None;
+                if (_drag != Drag.None) ApplyDrag(gp);
+                bool overUi = _drag != Drag.None || IsOverUi(gp);
+
+                if (!mouse.leftButton.isPressed || overUi)
                 {
                     FlushStroke();
                     _hasLast = false;
@@ -107,9 +144,13 @@ namespace StarterAssets
                     bool hit = TryHit(ray, out var cube, out int side, out Vector2 uv);
                     if (hit && cube == _paintCube && (!cube.OneSide || side == _paintFace))
                     {
-                        if (_points.Count == 0) _strokeColor = palette[_color]; // color fixed per stroke
+                        if (_points.Count == 0)
+                        {
+                            _strokeColor = _brushColor; // color and size fixed per stroke
+                            _strokeRadius = _brushSize;
+                        }
                         Vector2 prev = _hasLast ? _lastUv : uv;
-                        _paintCube.Paint(prev, uv, _strokeColor, brushRadius);
+                        _paintCube.Paint(prev, uv, _strokeColor, _strokeRadius);
                         if (_points.Count == 0 || Vector2.Distance(_points[_points.Count - 1], uv) > 0.001f)
                             _points.Add(uv);
                         _lastUv = uv;
@@ -176,6 +217,13 @@ namespace StarterAssets
             if (!cube.RemoteLoaded)
                 yield return StartCoroutine(SupabaseStrokes.Load(config, cube));
 
+            if (cube.Finished)
+            {
+                _claiming = false;
+                Debug.Log("CubePaintTool: this drawing is finished.");
+                yield break;
+            }
+
             int side = 0; // whole object mode: no claim
             if (cube.OneSide)
             {
@@ -198,6 +246,7 @@ namespace StarterAssets
             _paintCube = cube;
             _paintFace = side;
             _hasLast = false;
+            _drag = Drag.None;
 
             if (cube.OneSide)
             {
@@ -234,8 +283,19 @@ namespace StarterAssets
         void FlushStroke()
         {
             if (_points.Count > 0 && _paintCube != null)
-                StartCoroutine(SupabaseStrokes.Save(config, _paintCube, _paintFace, PlayerId, _strokeColor, brushRadius, _points.ToArray()));
+                StartCoroutine(SupabaseStrokes.Save(config, _paintCube, _paintFace, PlayerId, _strokeColor, _strokeRadius, _points.ToArray()));
             _points.Clear();
+        }
+
+        // Ends the drawing: picks an effect, locks the object, saves the state and leaves paint mode.
+        void FinishDrawing()
+        {
+            FlushStroke();
+            var cube = _paintCube;
+            int effect = cube.RandomEffect();
+            cube.Finish(effect);
+            StartCoroutine(SupabaseStrokes.SaveFinish(config, cube, effect));
+            ExitPaint();
         }
 
         void OrbitPaintCamera(Mouse mouse)
@@ -271,6 +331,7 @@ namespace StarterAssets
             _paintCube = null;
             _paintFace = -1;
             _hasLast = false;
+            _drag = Drag.None;
 
             _paintCam.enabled = false;
             _playerCam.enabled = true;
@@ -280,20 +341,150 @@ namespace StarterAssets
             Cursor.visible = false;
         }
 
+        // ---- Color wheel and sliders ----
+
+        // Mouse position in GUI coordinates (origin top-left).
+        static Vector2 GuiMouse(Mouse mouse)
+        {
+            Vector2 mp = mouse.position.ReadValue();
+            return new Vector2(mp.x, Screen.height - mp.y);
+        }
+
+        bool IsOverUi(Vector2 gp) => WheelRect.Contains(gp) || ValueRect.Contains(gp) || SizeRect.Contains(gp) || FinishRect.Contains(gp);
+
+        Drag DragAt(Vector2 gp)
+        {
+            if (WheelRect.Contains(gp)) return Drag.Wheel;
+            if (ValueRect.Contains(gp)) return Drag.Value;
+            if (SizeRect.Contains(gp)) return Drag.Size;
+            return Drag.None;
+        }
+
+        void ApplyDrag(Vector2 gp)
+        {
+            switch (_drag)
+            {
+                case Drag.Wheel:
+                    // Wheel pixel -> hue (angle) and saturation (distance from center).
+                    float px = (gp.x - WheelRect.x) / WheelRect.width * WheelPx;
+                    float py = WheelPx - (gp.y - WheelRect.y) / WheelRect.height * WheelPx; // texture rows go up
+                    float c = WheelPx / 2f;
+                    float dx = (px - c) / c, dy = (py - c) / c;
+                    _sat = Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy));
+                    _hue = Mathf.Repeat(Mathf.Atan2(dy, dx) / (2f * Mathf.PI) + 1f, 1f);
+                    UpdateBrushColor();
+                    break;
+                case Drag.Value:
+                    _val = Mathf.Clamp01((ValueRect.yMax - gp.y) / ValueRect.height);
+                    UpdateBrushColor();
+                    break;
+                case Drag.Size:
+                    float t = Mathf.Clamp01((gp.x - SizeRect.x) / SizeRect.width);
+                    _brushSize = Mathf.RoundToInt(Mathf.Lerp(MinBrush, MaxBrush, t));
+                    break;
+            }
+        }
+
+        void SetBrushColor(Color color)
+        {
+            Color.RGBToHSV(color, out _hue, out _sat, out _val);
+            _brushColor = color;
+        }
+
+        void UpdateBrushColor() => _brushColor = Color.HSVToRGB(_hue, _sat, _val);
+
+        // Hue ring: angle = hue, distance from center = saturation. Value is set by the slider.
+        static Texture2D BuildWheel()
+        {
+            var tex = new Texture2D(WheelPx, WheelPx, TextureFormat.RGBA32, false);
+            var px = new Color[WheelPx * WheelPx];
+            float c = WheelPx / 2f;
+            for (int y = 0; y < WheelPx; y++)
+                for (int x = 0; x < WheelPx; x++)
+                {
+                    float dx = (x + 0.5f - c) / c, dy = (y + 0.5f - c) / c;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float hue = Mathf.Repeat(Mathf.Atan2(dy, dx) / (2f * Mathf.PI) + 1f, 1f);
+                    px[y * WheelPx + x] = r <= 1f ? (r >= 0.96f ? Color.black : Color.HSVToRGB(hue, r, 1f)) : Color.clear;
+                }
+            tex.SetPixels(px);
+            tex.Apply();
+            tex.filterMode = FilterMode.Bilinear;
+            return tex;
+        }
+
+        // Draws a solid rectangle with the given tint (uses the built-in white texture).
+        static void DrawBox(Rect r, Color c)
+        {
+            var old = GUI.color;
+            GUI.color = c;
+            GUI.DrawTexture(r, Texture2D.whiteTexture);
+            GUI.color = old;
+        }
+
+        // Fill with a 1-2 px black outline.
+        static void DrawOutlined(Rect r, Color fill)
+        {
+            DrawBox(Grow(r, 1.5f), Color.black);
+            DrawBox(r, fill);
+        }
+
+        static Rect Grow(Rect r, float by) => new Rect(r.x - by, r.y - by, r.width + by * 2, r.height + by * 2);
+
+        // Bold white text with a 1 px black outline.
+        static void OutlinedLabel(Rect r, string text, int size)
+        {
+            var style = new GUIStyle(GUI.skin.label) { fontSize = size, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+            style.normal.textColor = Color.black;
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    if (dx != 0 || dy != 0)
+                        GUI.Label(new Rect(r.x + dx, r.y + dy, r.width, r.height), text, style);
+            style.normal.textColor = Color.white;
+            GUI.Label(r, text, style);
+        }
+
         void OnGUI()
         {
             if (_paintMode)
             {
                 string mode = _paintCube != null && _paintCube.OneSide ? "side " + _paintFace : "whole object";
-                string hint = _paintCube != null && _paintCube.OneSide ? "" : "  RMB + mouse: rotate camera";
-                GUI.Label(new Rect(16, 16, 600, 24), "PAINT " + mode + "  LMB draw with cursor  1-6 color" + hint + "  E / Esc exit");
-                for (int i = 0; i < palette.Length; i++)
+                string hint = _paintCube != null && _paintCube.OneSide ? "" : "  RMB + mouse: rotate, wheel: zoom";
+                OutlinedLabel(new Rect(16, 14, 900, 30), "PAINT " + mode + "  LMB draw with cursor" + hint + "  E / Esc exit", 18);
+
+                // Color wheel (transparent outside the circle, black ring) with a marker at the current color
+                GUI.DrawTexture(WheelRect, _wheelTex);
+                float c = WheelRect.width / 2f;
+                float ang = _hue * 2f * Mathf.PI;
+                float mx = WheelRect.x + c + Mathf.Cos(ang) * _sat * c;
+                float my = WheelRect.y + c - Mathf.Sin(ang) * _sat * c;
+                DrawOutlined(new Rect(mx - 5, my - 5, 10, 10), Color.white);
+
+                // Brightness bar: fixed gradient from light (top) to dark (bottom) in the current hue, with a handle
+                DrawBox(Grow(ValueRect, 1.5f), Color.black);
+                const int Steps = 32;
+                for (int i = 0; i < Steps; i++)
                 {
-                    var old = GUI.color;
-                    GUI.color = palette[i];
-                    GUI.Box(new Rect(16 + i * 40, 44, 32, 32), i == _color ? "*" : "");
-                    GUI.color = old;
+                    float v = 1f - i / (float)(Steps - 1);
+                    float y = ValueRect.y + i * ValueRect.height / Steps;
+                    DrawBox(new Rect(ValueRect.x, y, ValueRect.width, ValueRect.height / Steps + 1), Color.HSVToRGB(_hue, _sat, v));
                 }
+                float vy = ValueRect.yMax - _val * ValueRect.height;
+                DrawOutlined(new Rect(ValueRect.x - 5, vy - 3, ValueRect.width + 10, 6), Color.white);
+
+                // Color preview
+                DrawOutlined(PreviewRect, _brushColor);
+
+                // Brush size slider: dark track, light fill up to the handle, round-ish handle
+                DrawOutlined(SizeRect, new Color(0.15f, 0.15f, 0.15f));
+                float t = (_brushSize - MinBrush) / (float)(MaxBrush - MinBrush);
+                float sx = SizeRect.x + t * SizeRect.width;
+                DrawBox(new Rect(SizeRect.x, SizeRect.y, sx - SizeRect.x, SizeRect.height), new Color(0.85f, 0.85f, 0.85f));
+                DrawOutlined(new Rect(sx - 6, SizeRect.y - 4, 12, SizeRect.height + 8), Color.white);
+                GUI.color = Color.white;
+                OutlinedLabel(new Rect(SizeRect.xMax + 10, SizeRect.y - 3, 120, 28), "Size " + _brushSize, 16);
+                DrawOutlined(FinishRect, new Color(0.2f, 0.55f, 0.3f));
+                OutlinedLabel(new Rect(FinishRect.x + 12, FinishRect.y + 6, FinishRect.width, 28), "Finish drawing", 18);
                 return;
             }
 
@@ -301,8 +492,8 @@ namespace StarterAssets
 
             // Crosshair dot at screen center
             GUI.Box(new Rect(Screen.width / 2 - 3, Screen.height / 2 - 3, 6, 6), "");
-            if (TryHit(CenterRay(), out _, out _, out _))
-                GUI.Label(new Rect(Screen.width / 2 - 80, Screen.height / 2 + 30, 200, 24), "Press E to paint");
+            if (TryHit(CenterRay(), out var hitCube, out _, out _))
+                OutlinedLabel(new Rect(Screen.width / 2 - 150, Screen.height / 2 + 30, 300, 32), hitCube.Finished ? "Drawing finished" : "Press E to paint", 22);
         }
     }
 }
