@@ -238,6 +238,8 @@ public class PaintableCube : MonoBehaviour
 
     // Effects shown when the drawing is finished. One is picked at random (set the list in the Inspector).
     [SerializeField] ParticleSystem[] finishEffects = new ParticleSystem[0];
+    [Tooltip("Seconds the finish effect stays before it is removed.")]
+    [SerializeField] float effectLifetime = 10f;
 
     // True once the drawing is finished: no more painting on this object.
     public bool Finished { get; private set; }
@@ -257,6 +259,7 @@ public class PaintableCube : MonoBehaviour
         ParticleSystem fx = Instantiate(prefab, _worldBounds.center, prefab.transform.rotation, transform);
         fx.Clear(true);
         fx.Play(true);
+        Destroy(fx.gameObject, effectLifetime);
         Debug.Log("PaintableCube: finish effect '" + prefab.name + "' spawned at " + fx.transform.position, this);
     }
 
