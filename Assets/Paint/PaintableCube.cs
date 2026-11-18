@@ -47,6 +47,9 @@ public class PaintableCube : MonoBehaviour
     // Whether this object is claimed and painted per side.
     public bool OneSide => paintOneSideOnly && CanPaint;
 
+    // Number of regions (planes or groups of planes) that must all be finished before the object flies.
+    public int RegionCount { get; private set; } = 1;
+
     // Set once the mode is known (chosen by the first person, then stored).
     public void SetOneSide(bool oneSide) => paintOneSideOnly = oneSide;
     public Bounds WorldBounds => _worldBounds;
@@ -231,13 +234,7 @@ public class PaintableCube : MonoBehaviour
             mc.sharedMesh = bake;
         }
 
-        _triRegions = new int[_colliders.Length][];
-        for (int m = 0; m < _colliders.Length; m++)
-        {
-            Mesh regionMesh = MeshOf(_colliders[m]);
-            if (regionMesh != null && _triSides[m] != null)
-                _triRegions[m] = RegionsOfPlane(m, _triSides[m].Length);
-        }
+        ComputeRegions();
 
         // Bounds of the whole object in world space (used for the 2D side view).
         var renderers = GetComponentsInChildren<Renderer>();
@@ -485,6 +482,31 @@ public class PaintableCube : MonoBehaviour
         if (side >= 0 && side < 6) _sideOwner[side] = playerId;
     }
 
+    // Regions of every triangle, from the Regions list (matched by plane name).
+    void ComputeRegions()
+    {
+            _triRegions = new int[_colliders.Length][];
+            for (int m = 0; m < _colliders.Length; m++)
+            {
+                Mesh regionMesh = MeshOf(_colliders[m]);
+                if (regionMesh != null && _triSides[m] != null)
+                    _triRegions[m] = RegionsOfMesh(_colliders[m].gameObject.name, m, _triSides[m].Length);
+            }
+            var distinctRegions = new HashSet<int>();
+            foreach (var regionsOfMesh in _triRegions)
+                if (regionsOfMesh != null)
+                    foreach (int r in regionsOfMesh)
+                        if (r >= 0) distinctRegions.Add(r);
+            RegionCount = Mathf.Max(1, distinctRegions.Count);
+            var planeInfo = new System.Text.StringBuilder();
+            for (int m = 0; m < _colliders.Length; m++)
+            {
+                int first = _triRegions[m] != null && _triRegions[m].Length > 0 ? _triRegions[m][0] : -9;
+                planeInfo.Append(_colliders[m].gameObject.name).Append("=").Append(first).Append("  ");
+            }
+            Debug.Log("PaintableCube " + name + ": " + RegionCount + " regions, regions list has " + regions.Length + " entries. Meshes: " + planeInfo, this);
+    }
+
     // Region of a triangle (global id), or -1 if unknown.
     public int RegionOf(Collider col, int tri)
     {
@@ -495,12 +517,24 @@ public class PaintableCube : MonoBehaviour
 
     // Region of every triangle, from its plane. Region Of Plane gives each plane its region (planes with the
     // same number form one region). Planes not listed keep their own region.
-    [Tooltip("Region number per plane, in the order the planes appear under this object. Same number = one region. Empty = every plane is its own region.")]
-    public int[] regionOfPlane = new int[0];
-
-    int[] RegionsOfPlane(int planeIndex, int triCount)
+    [System.Serializable]
+    public struct PlaneRegion
     {
-        int region = planeIndex < regionOfPlane.Length ? regionOfPlane[planeIndex] : planeIndex;
+        public string plane;  // the plane's GameObject name, e.g. Plane.002
+        public int region;    // planes with the same region form one region
+    }
+
+    [Tooltip("Plane name -> region number. Same number = one region. Planes not listed are not paintable. Empty list = every mesh is its own region.")]
+    public PlaneRegion[] regions = new PlaneRegion[0];
+
+    int[] RegionsOfMesh(string meshName, int meshIndex, int triCount)
+    {
+        int region = -1;
+        if (regions.Length == 0) region = meshIndex;
+        else
+            foreach (var pr in regions)
+                if (pr.plane == meshName) { region = pr.region; break; }
+
         var result = new int[triCount];
         for (int tri = 0; tri < triCount; tri++) result[tri] = region;
         return result;
@@ -746,6 +780,7 @@ public class PaintableCube : MonoBehaviour
     void CopySettingsTo(PaintableCube other)
     {
         other.paintOneSideOnly = paintOneSideOnly;
+        other.regions = regions;
         other.finishEffects = finishEffects;
         other.effectLifetime = effectLifetime;
         other.spawnEffect = spawnEffect;
@@ -790,6 +825,7 @@ public class PaintableCube : MonoBehaviour
         CopyAnimator(source, copy);
         var fresh = copy.GetComponent<PaintableCube>() ?? copy.AddComponent<PaintableCube>();
         source.CopySettingsTo(fresh);
+        fresh.ComputeRegions(); // the copy's own regions come from the copied list
         fresh.SetCubeId(id);
         fresh.ParentId = parentId;
         if (playSpawnEffect) fresh.PlaySpawnEffect();

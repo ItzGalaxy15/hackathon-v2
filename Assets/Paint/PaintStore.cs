@@ -9,13 +9,14 @@ using UnityEngine;
 // Holds the side claims, the stroke log, and the finished origami with their pose.
 public static class PaintStore
 {
-    [Table("claims_v2")] // new table: claims are now per region (side x left/right per mesh)
+    [Table("claims_v3")] // claims per region, with a Done flag
     class ClaimRow
     {
         [PrimaryKey, AutoIncrement] public int Id { get; set; }
         public string CubeId { get; set; }
-        public int Side { get; set; }
+        public int Side { get; set; } // the region
         public string PlayerId { get; set; }
+        public bool Done { get; set; }
     }
 
     [Table("strokes_v2")] // new table: the paint layout changed, old rows do not match
@@ -79,10 +80,10 @@ public static class PaintStore
     public static IEnumerator ClaimRegion(PaintableCube cube, string playerId, int region, Action<int> done)
     {
         string cubeId = cube.CubeId;
-        var mine = Db.Table<ClaimRow>().FirstOrDefault(r => r.CubeId == cubeId && r.PlayerId == playerId);
-        if (mine != null)
+        var open = Db.Table<ClaimRow>().FirstOrDefault(r => r.CubeId == cubeId && r.PlayerId == playerId && !r.Done);
+        if (open != null)
         {
-            done(mine.Side == region ? region : -1);
+            done(open.Side == region ? region : -1); // finish the open region first
             yield break;
         }
 
@@ -93,16 +94,33 @@ public static class PaintStore
             yield break;
         }
 
-        Db.Insert(new ClaimRow { CubeId = cubeId, Side = region, PlayerId = playerId });
+        Db.Insert(new ClaimRow { CubeId = cubeId, Side = region, PlayerId = playerId, Done = false });
         done(region);
     }
 
-    // The region this player already claimed on the object, or -1.
+    // The region this player is drawing now (claimed and not finished), or -1.
     public static int MyRegion(PaintableCube cube, string playerId)
     {
         string cubeId = cube.CubeId;
-        var mine = Db.Table<ClaimRow>().FirstOrDefault(r => r.CubeId == cubeId && r.PlayerId == playerId);
-        return mine != null ? mine.Side : -1;
+        var open = Db.Table<ClaimRow>().FirstOrDefault(r => r.CubeId == cubeId && r.PlayerId == playerId && !r.Done);
+        return open != null ? open.Side : -1;
+    }
+
+    // The player finished their region: it stays taken.
+    public static void MarkRegionDone(PaintableCube cube, string playerId, int region)
+    {
+        string cubeId = cube.CubeId;
+        var row = Db.Table<ClaimRow>().FirstOrDefault(r => r.CubeId == cubeId && r.PlayerId == playerId && r.Side == region);
+        if (row == null) return;
+        row.Done = true;
+        Db.Update(row);
+    }
+
+    // How many regions of this object are finished.
+    public static int DoneCount(PaintableCube cube)
+    {
+        string cubeId = cube.CubeId;
+        return Db.Table<ClaimRow>().Count(r => r.CubeId == cubeId && r.Done);
     }
 
     // Who owns a region of this object (null if it is free).

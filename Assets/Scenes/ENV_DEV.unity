@@ -2665,7 +2665,7 @@ MonoBehaviour:
   paintOneSideOnly: 0
   cubeId: 10e213f75003468992bf1d0c4ae8ab82
   RemoteLoaded: 0
-  regionOfPlane: 
+  regions: []
   finishEffects:
   - {fileID: 4870856181499625084, guid: 8d94ef051211bd64d9ab4239e9eb3ecf, type: 3}
   effectLifetime: 10
@@ -15576,6 +15576,10 @@ PrefabInstance:
       value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.size
+      value: 5
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
       propertyPath: regionOfPlane.Array.size
       value: 5
       objectReference: {fileID: 0}
@@ -15598,6 +15602,42 @@ PrefabInstance:
     - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
       propertyPath: 'regionOfPlane.Array.data[5]'
       value: 3
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[0].plane
+      value: Plane
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[1].plane
+      value: Plane.001
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[2].plane
+      value: Plane.002
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[3].plane
+      value: Plane.003
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[4].plane
+      value: Plane.004
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[1].region
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[2].region
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[3].region
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: regions.Array.data[4].region
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: 8085138858740514986, guid: a279bd750641b064189264f30d61bf74, type: 3}
       propertyPath: m_Name

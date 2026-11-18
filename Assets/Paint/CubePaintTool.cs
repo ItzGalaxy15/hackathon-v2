@@ -403,8 +403,8 @@ namespace StarterAssets
                 if (hit.Cube == _selectCube) { region = hit.Region; break; }
 
             // A region someone else has is not offered.
-            if (region >= 0 && PaintStore.RegionOwner(_selectCube, region) is string owner && owner != PlayerId)
-                region = -1;
+            if (region >= 0 && PaintStore.RegionOwner(_selectCube, region) != null)
+                region = -1; // already claimed or finished
             _selectCube.ShowRegionHover(region);
 
             if (mouse.leftButton.wasPressedThisFrame && region >= 0)
@@ -492,6 +492,18 @@ namespace StarterAssets
         {
             FlushStroke();
             var cube = _paintCube;
+
+            if (cube.OneSide)
+            {
+                // One plane is finished for this player: it stays taken. The object only finishes when all are done.
+                PaintStore.MarkRegionDone(cube, PlayerId, _paintFace);
+                if (PaintStore.DoneCount(cube) < cube.RegionCount)
+                {
+                    ExitPaint(); // leave drawing mode; press E again to pick another plane
+                    return;
+                }
+            }
+
             int effect = cube.RandomEffect();
             cube.Finish(effect);
             cube.ScheduleRespawn();
@@ -683,6 +695,10 @@ namespace StarterAssets
             GUI.Label(r, text, style);
         }
 
+        // "Finished X/Y": how many planes of this object are finished.
+        static string Progress(PaintableCube cube) =>
+            cube == null ? "" : "Finished " + PaintStore.DoneCount(cube) + "/" + cube.RegionCount;
+
         void OnGUI()
         {
             if (_choosingMode)
@@ -698,7 +714,7 @@ namespace StarterAssets
 
             if (_selecting)
             {
-                OutlinedLabel(new Rect(16, 14, 900, 30), "SELECT a side: hover to preview, LMB to choose, RMB rotate, E / Esc cancel", 18);
+                OutlinedLabel(new Rect(16, 14, 1200, 30), "SELECT a side: hover to preview, LMB to choose, RMB rotate, E / Esc cancel   " + Progress(_selectCube), 18);
                 return;
             }
 
@@ -752,7 +768,10 @@ namespace StarterAssets
                 }
 
                 DrawOutlined(FinishRect, new Color(0.2f, 0.55f, 0.3f));
-                OutlinedLabel(new Rect(FinishRect.x + 12, FinishRect.y + 6, FinishRect.width, 28), "Finish drawing", 18);
+                string finishText = _paintCube != null
+                    ? "Finish drawing   " + PaintStore.DoneCount(_paintCube) + "/" + _paintCube.RegionCount
+                    : "Finish drawing";
+                OutlinedLabel(new Rect(FinishRect.x + 12, FinishRect.y + 6, FinishRect.width, 28), finishText, 18);
 
                 // Controls, bottom left. Camera controls only apply in whole-object mode.
                 string[] help = _paintCube != null && _paintCube.OneSide
@@ -768,7 +787,7 @@ namespace StarterAssets
             // Crosshair dot at screen center
             GUI.Box(new Rect(Screen.width / 2 - 3, Screen.height / 2 - 3, 6, 6), "");
             if (TryHit(CenterRay(), out var hitCube, out _, out _))
-                OutlinedLabel(new Rect(Screen.width / 2 - 150, Screen.height / 2 + 30, 300, 32), hitCube.Finished ? "Drawing finished" : "Press E to paint", 22);
+                OutlinedLabel(new Rect(Screen.width / 2 - 300, Screen.height / 2 + 30, 600, 32), hitCube.Finished ? "Drawing finished" : "Press E to paint   " + Progress(hitCube), 22);
         }
     }
 }
