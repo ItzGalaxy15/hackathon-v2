@@ -2237,11 +2237,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 8837671033713723555, guid: a959dbb7b69ddcc47a11a936f54eb5d5, type: 3}
   m_PrefabInstance: {fileID: 338834369}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &345496201 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 8085138858740514986, guid: a279bd750641b064189264f30d61bf74, type: 3}
-  m_PrefabInstance: {fileID: 531325545591056909}
-  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &349003751
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -15393,9 +15388,13 @@ PrefabInstance:
       value: 
       objectReference: {fileID: 1349939063}
     - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: respawnDelay
+      value: 20
+      objectReference: {fileID: 0}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
       propertyPath: respawnPrefab
       value: 
-      objectReference: {fileID: 345496201}
+      objectReference: {fileID: 7682548796240096615, guid: 3e6b37fa52f21e64ea6331fa90d5243e, type: 3}
     - target: {fileID: 8085138858740514986, guid: a279bd750641b064189264f30d61bf74, type: 3}
       propertyPath: m_Name
       value: origami bird with animation

@@ -84,7 +84,7 @@ public static class SupabaseStrokes
             {
                 // Pose first, so the flight starts from where the origami was left in the air.
                 if (row.has_pose) match.transform.SetPositionAndRotation(pos, rot);
-                match.Finish(row.effect);      // locks it, plays the effect, starts the flight
+                match.Finish(row.effect, false); // restored: locks it and flies, without replaying the effect
                 yield return Load(cfg, match); // replays the paint
                 continue;
             }
@@ -98,18 +98,22 @@ public static class SupabaseStrokes
 
             var copy = PaintableCube.SpawnCopy(source, pos, rot, row.cube_id, row.parent_id, false);
             if (copy == null) continue;
-            copy.Finish(row.effect);
+            copy.Finish(row.effect, false);
             yield return Load(cfg, copy);
         }
 
-        // The base origami has flown away: put a fresh, blank one back on its spot.
+        // Keep one blank base origami on its spot: if no unfinished base is in the scene, put a fresh one there.
+        bool hasBlankBase = false;
+        PaintableCube baseSource = null;
         foreach (var cube in cubes)
         {
-            if (!cube.Finished || !string.IsNullOrEmpty(cube.ParentId) || !cube.HasRespawnPrefab) continue;
-            PaintableCube.SpawnCopy(cube, cube.StartPosition, cube.StartRotation,
-                System.Guid.NewGuid().ToString("N"), "", false);
-            break;
+            if (!string.IsNullOrEmpty(cube.ParentId)) continue;
+            if (!cube.Finished) hasBlankBase = true;
+            if (baseSource == null && cube.HasRespawnPrefab) baseSource = cube;
         }
+        if (!hasBlankBase && baseSource != null)
+            PaintableCube.SpawnCopy(baseSource, baseSource.StartPosition, baseSource.StartRotation,
+                System.Guid.NewGuid().ToString("N"), "", false);
     }
 
     public static IEnumerator Save(SupabaseConfig cfg, PaintableCube cube, int side, string playerId, Color color, int radius, Vector2[] points)
@@ -158,7 +162,7 @@ public static class SupabaseStrokes
         if (fin.Code == 200)
         {
             var finList = JsonUtility.FromJson<FinishList>("{\"items\":" + fin.Body + "}");
-            if (finList?.items != null && finList.items.Length > 0) cube.Finish(finList.items[0].effect);
+            if (finList?.items != null && finList.items.Length > 0) cube.Finish(finList.items[0].effect, false);
         }
         cube.RemoteLoaded = true;
     }

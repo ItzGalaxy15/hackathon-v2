@@ -557,23 +557,39 @@ public class PaintableCube : MonoBehaviour
     public int RandomEffect() => finishEffects.Length > 0 ? Random.Range(0, finishEffects.Length) : -1;
 
     // Locks the object and spawns the chosen finish effect at the object's center. Index -1 = no effect.
-    public void Finish(int effectIndex)
+    public void Finish(int effectIndex, bool playEffect = true)
     {
         if (Finished) return;
         Finished = true;
         FinishEffectIndex = effectIndex;
 
-        if (effectIndex >= 0 && effectIndex < finishEffects.Length && finishEffects[effectIndex] != null)
+        ParticleSystem spawned = null;
+        if (playEffect && effectIndex >= 0 && effectIndex < finishEffects.Length && finishEffects[effectIndex] != null)
         {
             ParticleSystem prefab = finishEffects[effectIndex];
-            ParticleSystem fx = Instantiate(prefab, _worldBounds.center, prefab.transform.rotation, transform);
-            fx.Clear(true);
-            fx.Play(true);
-            Destroy(fx.gameObject, effectLifetime);
+            spawned = Instantiate(prefab, _worldBounds.center, prefab.transform.rotation, transform);
+            spawned.Clear(true);
+            spawned.Play(true);
+            Destroy(spawned.gameObject, effectLifetime);
         }
 
-        // The finished origami itself flies away (its OrigamiFlightPath is on this object).
+        // The finished origami flies away (its OrigamiFlightPath is on this object),
+        // but only after the finish particle effect has played out.
         var flight = GetComponent<OrigamiFlightPath>();
+        if (flight == null) return;
+        if (spawned != null) StartCoroutine(FlyAfterEffect(spawned, flight));
+        else flight.StartFlight();
+    }
+
+    // Waits until the finish effect stops playing (or effectLifetime passes, for looping effects), then flies.
+    IEnumerator FlyAfterEffect(ParticleSystem fx, OrigamiFlightPath flight)
+    {
+        float waited = 0f;
+        while (fx != null && fx.IsAlive(true) && waited < effectLifetime)
+        {
+            waited += Time.deltaTime;
+            yield return null;
+        }
         if (flight != null) flight.StartFlight();
     }
 

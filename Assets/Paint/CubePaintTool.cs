@@ -352,6 +352,12 @@ namespace StarterAssets
                 _orbitYaw += d.x * 0.2f;
                 _orbitPitch = Mathf.Clamp(_orbitPitch - d.y * 0.2f, -89f, 89f);
             }
+            // Middle mouse drag up/down zooms in and out (the scroll wheel works too).
+            if (mouse.middleButton.isPressed)
+            {
+                float dy = mouse.delta.ReadValue().y;
+                _orbitDistance = Mathf.Max(0.3f, _orbitDistance * (1f - dy * 0.01f));
+            }
             float scroll = mouse.scroll.ReadValue().y;
             if (scroll != 0) _orbitDistance = Mathf.Max(0.3f, _orbitDistance * (1f - Mathf.Sign(scroll) * 0.1f));
             UpdateOrbitCamera();
@@ -551,6 +557,13 @@ namespace StarterAssets
 
                 DrawOutlined(FinishRect, new Color(0.2f, 0.55f, 0.3f));
                 OutlinedLabel(new Rect(FinishRect.x + 12, FinishRect.y + 6, FinishRect.width, 28), "Finish drawing", 18);
+
+                // Controls, bottom left. Camera controls only apply in whole-object mode.
+                string[] help = _paintCube != null && _paintCube.OneSide
+                    ? new[] { "Left mouse: paint" }
+                    : new[] { "Right mouse: rotate camera", "Middle mouse: zoom in / out", "Left mouse: paint" };
+                for (int i = 0; i < help.Length; i++)
+                    OutlinedLabel(new Rect(16, Screen.height - 30 - (help.Length - 1 - i) * 26, 400, 26), help[i], 16);
                 return;
             }
 
