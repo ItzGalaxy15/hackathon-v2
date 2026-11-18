@@ -35,6 +35,10 @@ namespace StarterAssets
             }
         }
 
+        // View buttons (from the drawing menu): Front, Left, Right, Top. Side indices: +X, -X, +Y, -Y, +Z, -Z.
+        static readonly string[] ViewNames = { "Front", "Left", "Right", "Top" };
+        static readonly int[] ViewSides = { 4, 1, 0, 2 };
+
         static readonly Key[] ColorKeys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
 
         Camera _playerCam;  // third-person camera
@@ -43,6 +47,7 @@ namespace StarterAssets
         StarterAssetsInputs _input;
         bool _paintMode;
         bool _claiming;
+        bool _eraser;          // eraser paints the white base back, with the same brush size
         PaintableCube _paintCube;   // the object this paint session is on
         int _paintFace = -1;        // the side for this session (0 in whole object mode)
         bool _hasLast;
@@ -72,17 +77,31 @@ namespace StarterAssets
         Rect ValueRect => new Rect(276, PanelTop, 36, WheelSize);
         Rect PreviewRect => new Rect(326, PanelTop, 64, 64);
         Rect SizeRect => new Rect(20, PanelTop + WheelSize + 24, 300, 22);
-        Rect FinishRect => new Rect(20, PanelTop + WheelSize + 60, 300, 40);
+        Rect EraserRect => new Rect(332, PanelTop + WheelSize + 18, 110, 34);
+        Rect ViewRect(int i) => new Rect(20 + i * 76, PanelTop + WheelSize + 60, 72, 32);
+        Rect FinishRect => new Rect(20, PanelTop + WheelSize + 102, 300, 40);
+
+        void Start()
+        {
+            // Finished drawings stay finished after a reload: back at their saved place in the air, with their paint.
+            StartCoroutine(SupabaseStrokes.ApplyAllFinished(config));
+            StartCoroutine(PoseSaveLoop());
+        }
+
+        // Saves the pose of finished origami every 10 seconds, so they can be restored in the air.
+        IEnumerator PoseSaveLoop()
+        {
+            var wait = new WaitForSeconds(10f);
+            while (true)
+            {
+                yield return wait;
+                foreach (var cube in FindObjectsByType<PaintableCube>(FindObjectsSortMode.None))
+                    if (cube.Finished) StartCoroutine(SupabaseStrokes.SavePose(config, cube));
+            }
+        }
 
         void Awake()
         {
-            // Use the A4 drawing tool when it is present to avoid two input handlers.
-            if (FindFirstObjectByType<TextureDrawer>() != null)
-            {
-                enabled = false;
-                return;
-            }
-
             // The rendering camera is the Player's camera (tag MainCamera).
             _playerCam = Camera.main ? Camera.main : transform.root.GetComponentInChildren<Camera>();
             _cam = _playerCam;
@@ -130,11 +149,7 @@ namespace StarterAssets
 
                 // UI first: a click on the wheel or sliders never paints.
                 Vector2 gp = GuiMouse(mouse);
-                if (mouse.leftButton.wasPressedThisFrame && FinishRect.Contains(gp))
-                {
-                    FinishDrawing();
-                    return;
-                }
+                if (mouse.leftButton.wasPressedThisFrame && HandlePanelClick(gp)) return;
                 if (mouse.leftButton.wasPressedThisFrame) _drag = DragAt(gp);
                 if (!mouse.leftButton.isPressed) _drag = Drag.None;
                 if (_drag != Drag.None) ApplyDrag(gp);
@@ -153,7 +168,7 @@ namespace StarterAssets
                     {
                         if (_points.Count == 0)
                         {
-                            _strokeColor = _brushColor; // color and size fixed per stroke
+                            _strokeColor = _eraser ? Color.white : _brushColor; // color (or eraser) and size fixed per stroke
                             _strokeRadius = _brushSize;
                         }
                         Vector2 prev = _hasLast ? _lastUv : uv;
@@ -301,8 +316,32 @@ namespace StarterAssets
             var cube = _paintCube;
             int effect = cube.RandomEffect();
             cube.Finish(effect);
-            StartCoroutine(SupabaseStrokes.SaveFinish(config, cube, effect));
+            cube.ScheduleRespawn();
+            StartCoroutine(SupabaseStrokes.SavePose(config, cube));
+
             ExitPaint();
+        }
+
+        // Handles clicks on the finish, eraser and view buttons. Returns true if a button was hit.
+        bool HandlePanelClick(Vector2 gp)
+        {
+            if (FinishRect.Contains(gp)) { FinishDrawing(); return true; }
+            if (EraserRect.Contains(gp)) { _eraser = !_eraser; return true; }
+            for (int i = 0; i < ViewNames.Length; i++)
+                if (ViewRect(i).Contains(gp)) { SnapView(ViewSides[i]); return true; }
+            return false;
+        }
+
+        // Turns the orbit camera to look at a side. Only in whole-object mode (one-side mode uses the claimed side).
+        void SnapView(int side)
+        {
+            if (_paintCube == null || _paintCube.OneSide) return;
+            Vector3 forward = -_paintCube.SideDirection(side);
+            Vector3 up = Mathf.Abs(forward.y) > 0.9f ? Vector3.forward : Vector3.up;
+            Quaternion look = Quaternion.LookRotation(forward, up);
+            _orbitYaw = look.eulerAngles.y;
+            _orbitPitch = Mathf.DeltaAngle(0f, look.eulerAngles.x);
+            UpdateOrbitCamera();
         }
 
         void OrbitPaintCamera(Mouse mouse)
@@ -311,7 +350,7 @@ namespace StarterAssets
             {
                 Vector2 d = mouse.delta.ReadValue();
                 _orbitYaw += d.x * 0.2f;
-                _orbitPitch = Mathf.Clamp(_orbitPitch - d.y * 0.2f, -80f, 80f);
+                _orbitPitch = Mathf.Clamp(_orbitPitch - d.y * 0.2f, -89f, 89f);
             }
             float scroll = mouse.scroll.ReadValue().y;
             if (scroll != 0) _orbitDistance = Mathf.Max(0.3f, _orbitDistance * (1f - Mathf.Sign(scroll) * 0.1f));
@@ -357,7 +396,14 @@ namespace StarterAssets
             return new Vector2(mp.x, Screen.height - mp.y);
         }
 
-        bool IsOverUi(Vector2 gp) => WheelRect.Contains(gp) || ValueRect.Contains(gp) || SizeRect.Contains(gp) || FinishRect.Contains(gp);
+        bool IsOverUi(Vector2 gp)
+        {
+            if (WheelRect.Contains(gp) || ValueRect.Contains(gp) || SizeRect.Contains(gp)) return true;
+            if (FinishRect.Contains(gp) || EraserRect.Contains(gp)) return true;
+            for (int i = 0; i < ViewNames.Length; i++)
+                if (ViewRect(i).Contains(gp)) return true;
+            return false;
+        }
 
         Drag DragAt(Vector2 gp)
         {
@@ -490,6 +536,19 @@ namespace StarterAssets
                 DrawOutlined(new Rect(sx - 6, SizeRect.y - 4, 12, SizeRect.height + 8), Color.white);
                 GUI.color = Color.white;
                 OutlinedLabel(new Rect(SizeRect.xMax + 10, SizeRect.y - 3, 120, 28), "Size " + _brushSize, 16);
+                // Eraser: uses the brush size above
+                DrawOutlined(EraserRect, _eraser ? new Color(0.8f, 0.25f, 0.25f) : new Color(0.25f, 0.25f, 0.25f));
+                OutlinedLabel(new Rect(EraserRect.x + 14, EraserRect.y + 4, EraserRect.width, 28), "ERASER", 16);
+
+                // Views: greyed out in one-side mode (the claimed side is used)
+                for (int i = 0; i < ViewNames.Length; i++)
+                {
+                    Rect r = ViewRect(i);
+                    bool locked = _paintCube != null && _paintCube.OneSide;
+                    DrawOutlined(r, locked ? new Color(0.3f, 0.3f, 0.3f) : new Color(0.2f, 0.35f, 0.6f));
+                    OutlinedLabel(new Rect(r.x + 14, r.y + 4, r.width, 26), ViewNames[i], 14);
+                }
+
                 DrawOutlined(FinishRect, new Color(0.2f, 0.55f, 0.3f));
                 OutlinedLabel(new Rect(FinishRect.x + 12, FinishRect.y + 6, FinishRect.width, 28), "Finish drawing", 18);
                 return;

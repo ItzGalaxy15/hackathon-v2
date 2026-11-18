@@ -186,7 +186,6 @@ GameObject:
   - component: {fileID: 3617071947791819637}
   - component: {fileID: 4529820462845862439}
   - component: {fileID: 1700000007}
-  - component: {fileID: 1700000008}
   m_Layer: 0
   m_Name: Capsule
   m_TagString: Untagged
@@ -411,26 +410,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e1646642506ed9b4fa6a28ef4daaf648, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
---- !u!114 &1700000008
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7516379241062345487}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6af82c8e39f6472cbde36426551f1973, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
-  playerCamera: {fileID: 5367184902822164610}
-  raycastDistance: 5
-  interactionDistance: 3
-  paintColor: {r: 1, g: 0, b: 0, a: 1}
-  brushSize: 0.04
-  brushSegments: 12
-  surfaceOffset: 0.002
-  crosshairSize: 6
 --- !u!1 &1700000010
 GameObject:
   m_ObjectHideFlags: 0

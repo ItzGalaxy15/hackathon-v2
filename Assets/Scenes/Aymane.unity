@@ -445,26 +445,6 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 7516379241062345487, guid: 0d42f44e466835a419af3d971ce15b8d, type: 3}
   m_PrefabInstance: {fileID: 8504930930234966955}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &453544962
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 453544952}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6af82c8e39f6472cbde36426551f1973, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TextureDrawer
-  playerCamera: {fileID: 2101313545}
-  raycastDistance: 5
-  interactionDistance: 3
-  paintColor: {r: 1, g: 0, b: 0, a: 1}
-  brushSize: 0.1
-  brushSegments: 12
-  surfaceOffset: 0.002
-  crosshairSize: 18
 --- !u!1 &512583067 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 8164078558771037576, guid: 55cf409e238d0b0418b07e4277a63e03, type: 3}

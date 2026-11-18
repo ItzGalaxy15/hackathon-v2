@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -127,6 +128,8 @@ public class PaintableCube : MonoBehaviour
 
     void Awake()
     {
+        _startPos = transform.position;
+        _startRot = transform.rotation;
         var filters = new List<MeshFilter>();
         foreach (var f in GetComponentsInChildren<MeshFilter>())
             if (f.sharedMesh != null) filters.Add(f);
@@ -388,10 +391,17 @@ public class PaintableCube : MonoBehaviour
         radius = _worldBounds.extents.magnitude;
     }
 
-    // Effects shown when the drawing is finished. One is picked at random (set the list in the Inspector).
+    // Effects shown when the drawing is finished. One is picked at random (prefabs, set in the Inspector).
     [SerializeField] ParticleSystem[] finishEffects = new ParticleSystem[0];
     [Tooltip("Seconds the finish effect stays before it is removed.")]
     [SerializeField] float effectLifetime = 10f;
+
+    // New blank origami that appears at this spot after this one is finished (drag the origami model here).
+    [SerializeField] GameObject respawnPrefab;
+    [Tooltip("Seconds after finishing until the new origami appears.")]
+    [SerializeField] float respawnDelay = 5f;
+    Vector3 _startPos;
+    Quaternion _startRot;
 
     // Effect spawned when the object starts (e.g. a sparkle on spawn).
     [SerializeField] ParticleSystem spawnEffect;
@@ -401,24 +411,102 @@ public class PaintableCube : MonoBehaviour
     // True once the drawing is finished: no more painting on this object.
     public bool Finished { get; private set; }
 
+    // The effect picked when finished (-1 = none). Saved with the pose.
+    public int FinishEffectIndex { get; private set; } = -1;
+
+    // The origami this one was spawned from (empty for the original). Saved so copies can be rebuilt on start.
+    public string ParentId { get; private set; } = "";
+
+    // Where this origami started (the base spot).
+    public Vector3 StartPosition => _startPos;
+    public Quaternion StartRotation => _startRot;
+
+    // True when a real model asset is set as Respawn Prefab (not a scene object).
+    public bool HasRespawnPrefab => respawnPrefab != null && !respawnPrefab.scene.IsValid();
+
+    // Copies the effect and respawn settings to another origami.
+    void CopySettingsTo(PaintableCube other)
+    {
+        other.paintOneSideOnly = paintOneSideOnly;
+        other.finishEffects = finishEffects;
+        other.effectLifetime = effectLifetime;
+        other.spawnEffect = spawnEffect;
+        other.spawnEffectLifetime = spawnEffectLifetime;
+        other.respawnPrefab = respawnPrefab;
+        other.respawnDelay = respawnDelay;
+    }
+
+    // Lets a spawned origami get its own id (the copy is a new canvas).
+    public void SetCubeId(string id) => cubeId = id;
+
+    // Called on a live finish: after respawnDelay a new blank origami appears at the original spot.
+    public void ScheduleRespawn()
+    {
+        Debug.Log("PaintableCube: respawn scheduled in " + respawnDelay + "s (prefab set: " + (respawnPrefab != null) + ").", this);
+        if (respawnPrefab != null) StartCoroutine(RespawnAfterDelay());
+        else Debug.LogWarning("PaintableCube: set Respawn Prefab to spawn a new origami after finishing.", this);
+    }
+
+    IEnumerator RespawnAfterDelay()
+    {
+        yield return new WaitForSeconds(respawnDelay);
+        if (respawnPrefab.scene.IsValid())
+        {
+            Debug.LogError("PaintableCube: Respawn Prefab is a scene object (the painted origami). Use the model asset from Assets/Origami (origami.fbx), otherwise the paint gets copied.", this);
+            yield break;
+        }
+        // Each new origami is its own canvas with its own unique id.
+        SpawnCopy(this, _startPos, _startRot, System.Guid.NewGuid().ToString("N"), cubeId, true);
+    }
+
+    // Creates a new origami from the source's Respawn Prefab, with the source's settings and flight script.
+    public static PaintableCube SpawnCopy(PaintableCube source, Vector3 pos, Quaternion rot, string id, string parentId, bool playSpawnEffect)
+    {
+        if (!source.HasRespawnPrefab)
+        {
+            Debug.LogError("PaintableCube: Respawn Prefab must be the model asset (Assets/Origami/origami.fbx), not a scene object.", source);
+            return null;
+        }
+
+        GameObject copy = Instantiate(source.respawnPrefab, pos, rot);
+        var fresh = copy.GetComponent<PaintableCube>() ?? copy.AddComponent<PaintableCube>();
+        source.CopySettingsTo(fresh);
+        fresh.SetCubeId(id);
+        fresh.ParentId = parentId;
+        if (playSpawnEffect) fresh.PlaySpawnEffect();
+
+        var flight = source.GetComponent<OrigamiFlightPath>();
+        if (flight != null)
+            flight.CopySettingsTo(copy.GetComponent<OrigamiFlightPath>() ?? copy.AddComponent<OrigamiFlightPath>());
+        return fresh;
+    }
+
     // Random effect index for finishing (-1 if the list is empty).
     public int RandomEffect() => finishEffects.Length > 0 ? Random.Range(0, finishEffects.Length) : -1;
 
-    // Locks the object and spawns the chosen effect (a prefab from the list) at the object's center.
-    // Index -1 = no effect. Used locally and when loading.
+    // Locks the object and spawns the chosen finish effect at the object's center. Index -1 = no effect.
     public void Finish(int effectIndex)
     {
         if (Finished) return;
         Finished = true;
-        if (effectIndex < 0 || effectIndex >= finishEffects.Length || finishEffects[effectIndex] == null) return;
+        FinishEffectIndex = effectIndex;
 
-        ParticleSystem prefab = finishEffects[effectIndex];
-        ParticleSystem fx = Instantiate(prefab, _worldBounds.center, prefab.transform.rotation, transform);
-        fx.Clear(true);
-        fx.Play(true);
-        Destroy(fx.gameObject, effectLifetime);
-        Debug.Log("PaintableCube: finish effect '" + prefab.name + "' spawned at " + fx.transform.position, this);
+        if (effectIndex >= 0 && effectIndex < finishEffects.Length && finishEffects[effectIndex] != null)
+        {
+            ParticleSystem prefab = finishEffects[effectIndex];
+            ParticleSystem fx = Instantiate(prefab, _worldBounds.center, prefab.transform.rotation, transform);
+            fx.Clear(true);
+            fx.Play(true);
+            Destroy(fx.gameObject, effectLifetime);
+        }
+
+        // The finished origami itself flies away (its OrigamiFlightPath is on this object).
+        var flight = GetComponent<OrigamiFlightPath>();
+        if (flight != null) flight.StartFlight();
     }
+
+    // World direction of a side (the camera on that side looks back at the object).
+    public Vector3 SideDirection(int side) => transform.TransformDirection(Axes[side]).normalized;
 
     // Draws a line of stamps from prevUv to uv (UV 0-1 on the object). Pass prevUv = uv for a single dab.
     public void Paint(Vector2 prevUv, Vector2 uv, Color color, int radius)

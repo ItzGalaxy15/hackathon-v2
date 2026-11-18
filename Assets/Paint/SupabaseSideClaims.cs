@@ -96,7 +96,7 @@ public static class SupabaseSideClaims
         }
     }
 
-    public static IEnumerator Post(SupabaseConfig cfg, string table, string json, Resp resp)
+    public static IEnumerator Post(SupabaseConfig cfg, string table, string json, Resp resp, string prefer = "return=minimal")
     {
         using (var req = new UnityWebRequest(cfg.RestUrl + table, "POST"))
         {
@@ -104,7 +104,22 @@ public static class SupabaseSideClaims
             req.downloadHandler = new DownloadHandlerBuffer();
             Headers(req, cfg);
             req.SetRequestHeader("Content-Type", "application/json");
-            req.SetRequestHeader("Prefer", "return=minimal");
+            req.SetRequestHeader("Prefer", prefer);
+            yield return req.SendWebRequest();
+            Fill(req, resp);
+        }
+    }
+
+    // Updates the rows matched by pathWithQuery (e.g. "finished_objects?cube_id=eq.X"). resp.Body is "[]" if none matched.
+    public static IEnumerator Patch(SupabaseConfig cfg, string pathWithQuery, string json, Resp resp)
+    {
+        using (var req = new UnityWebRequest(cfg.RestUrl + pathWithQuery, "PATCH"))
+        {
+            req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
+            req.downloadHandler = new DownloadHandlerBuffer();
+            Headers(req, cfg);
+            req.SetRequestHeader("Content-Type", "application/json");
+            req.SetRequestHeader("Prefer", "return=representation");
             yield return req.SendWebRequest();
             Fill(req, resp);
         }

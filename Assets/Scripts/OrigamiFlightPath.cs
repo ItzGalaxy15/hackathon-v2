@@ -44,6 +44,16 @@ public class OrigamiFlightPath : MonoBehaviour
         }
     }
 
+    // Copies the flight settings to another origami (used when a new origami respawns).
+    public void CopySettingsTo(OrigamiFlightPath other)
+    {
+        other.flightBoundary = flightBoundary;
+        other.flightSpeed = flightSpeed;
+        other.turnSpeed = turnSpeed;
+        other.takeoffHeight = takeoffHeight;
+        other.flightAltitude = flightAltitude;
+    }
+
     public bool StartFlight()
     {
         if (isFlying)
@@ -196,15 +206,17 @@ public class OrigamiFlightPath : MonoBehaviour
                 continue;
             }
 
+            // Size of the mesh itself. Measuring from the pivot would count a far-away pivot as size.
             Bounds rendererBounds = renderers[i].bounds;
-            float radius = Vector3.Distance(transform.position, rendererBounds.center) +
-                rendererBounds.extents.magnitude;
+            float radius = rendererBounds.extents.magnitude;
             objectRadius = Mathf.Max(objectRadius, radius);
         }
 
         Vector3 innerSize = boundaryBounds.size - Vector3.one * (objectRadius * 2f);
         if (innerSize.x <= 0f || innerSize.y <= 0f || innerSize.z <= 0f)
         {
+            Debug.LogError("Flight check: FLy_Collision world size " + boundaryBounds.size +
+                ", origami radius " + objectRadius + " (renderers " + renderers.Length + ").", this);
             bounds = default;
             return false;
         }
