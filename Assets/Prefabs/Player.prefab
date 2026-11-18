@@ -394,7 +394,7 @@ MonoBehaviour:
     serializedVersion: 2
     m_Bits: 0
   CinemachineCameraTarget: {fileID: 1700000010}
-  TopClamp: 70
+  TopClamp: 40
   BottomClamp: -30
   CameraAngleOverride: 0
   LockCameraPosition: 0
@@ -419,6 +419,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1700000011}
+  - component: {fileID: 1700000012}
   m_Layer: 0
   m_Name: CameraTarget
   m_TagString: Untagged
@@ -442,3 +443,21 @@ Transform:
   - {fileID: 145695879047987164}
   m_Father: {fileID: 3199835747122612534}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1700000012
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1700000010}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 87b69389496947e4ada7f5a351b8ae3f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  cam: {fileID: 145695879047987164}
+  radius: 0.3
+  margin: 0.1
+  blockingLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295

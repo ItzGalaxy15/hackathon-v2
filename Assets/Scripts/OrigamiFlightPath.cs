@@ -48,6 +48,9 @@ public class OrigamiFlightPath : MonoBehaviour
     // Loops the bird's Flying clip while it flies (only if the model has one).
     void PlayFlyingAnimation()
     {
+        var animator = GetComponentInChildren<Animator>(true);
+        if (animator != null) animator.enabled = true; // Animator was off while painting
+
         var anim = GetComponentInChildren<Animation>();
         if (anim == null || anim.GetClip(flyingClipName) == null) return;
         anim.wrapMode = WrapMode.Loop;

@@ -133,6 +133,8 @@ public class PaintableCube : MonoBehaviour
         // Imported models can carry a camera (the Zubi bird does). It must not take over the view.
         foreach (var cam in GetComponentsInChildren<Camera>(true)) cam.enabled = false;
         foreach (var listener in GetComponentsInChildren<AudioListener>(true)) listener.enabled = false;
+        // The bird stays still while it is painted; its Animator turns on when it flies.
+        foreach (var anim in GetComponentsInChildren<Animator>(true)) anim.enabled = false;
         var filters = new List<MeshFilter>();
         foreach (var f in GetComponentsInChildren<MeshFilter>())
             if (f.sharedMesh != null) filters.Add(f);
@@ -482,6 +484,7 @@ public class PaintableCube : MonoBehaviour
         dstAnim.applyRootMotion = srcAnim.applyRootMotion;
         dstAnim.updateMode = srcAnim.updateMode;
         dstAnim.cullingMode = srcAnim.cullingMode;
+        dstAnim.enabled = false; // still while it is painted
     }
 
     // Path from root to target, e.g. "Wings/Armature". Empty when target is the root.
