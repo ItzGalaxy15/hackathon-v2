@@ -402,7 +402,7 @@ public class PaintableCube : MonoBehaviour
         return pick;
     }
 
-    // Records a claim that was saved elsewhere (e.g. Supabase) so local state matches.
+    // Records a claim that was saved elsewhere (e.g. the local store) so local state matches.
     public void RecordClaim(int side, string playerId)
     {
         if (side >= 0 && side < 6) _sideOwner[side] = playerId;

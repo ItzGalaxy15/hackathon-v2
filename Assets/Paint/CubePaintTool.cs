@@ -18,7 +18,6 @@ namespace StarterAssets
         [SerializeField] float paintViewDistance = 10f; // 2D camera distance from the side
         [SerializeField] int brushRadius = 10; // starting brush size (px)
         [SerializeField] Color[] palette = { Color.red, Color.green, Color.blue, Color.yellow, Color.white, Color.black };
-        [SerializeField] SupabaseConfig config; // leave empty to use local claims only
 
         const string PlayerIdKey = "PaintPlayerId";
         const int WheelPx = 256;
@@ -84,7 +83,7 @@ namespace StarterAssets
         void Start()
         {
             // Finished drawings stay finished after a reload: back at their saved place in the air, with their paint.
-            StartCoroutine(SupabaseStrokes.ApplyAllFinished(config));
+            StartCoroutine(PaintStore.ApplyAllFinished());
             StartCoroutine(PoseSaveLoop());
         }
 
@@ -96,7 +95,7 @@ namespace StarterAssets
             {
                 yield return wait;
                 foreach (var cube in FindObjectsByType<PaintableCube>(FindObjectsSortMode.None))
-                    if (cube.Finished) StartCoroutine(SupabaseStrokes.SavePose(config, cube));
+                    if (cube.Finished) StartCoroutine(PaintStore.SavePose(cube));
             }
         }
 
@@ -237,7 +236,7 @@ namespace StarterAssets
         {
             _claiming = true;
             if (!cube.RemoteLoaded)
-                yield return StartCoroutine(SupabaseStrokes.Load(config, cube));
+                yield return StartCoroutine(PaintStore.Load(cube));
 
             if (cube.Finished)
             {
@@ -250,7 +249,7 @@ namespace StarterAssets
             if (cube.OneSide)
             {
                 side = -1;
-                yield return StartCoroutine(SupabaseSideClaims.Claim(config, cube, PlayerId, s => side = s));
+                yield return StartCoroutine(PaintStore.Claim(cube, PlayerId, s => side = s));
             }
             _claiming = false;
 
@@ -305,7 +304,7 @@ namespace StarterAssets
         void FlushStroke()
         {
             if (_points.Count > 0 && _paintCube != null)
-                StartCoroutine(SupabaseStrokes.Save(config, _paintCube, _paintFace, PlayerId, _strokeColor, _strokeRadius, _points.ToArray()));
+                StartCoroutine(PaintStore.Save(_paintCube, _paintFace, PlayerId, _strokeColor, _strokeRadius, _points.ToArray()));
             _points.Clear();
         }
 
@@ -317,7 +316,7 @@ namespace StarterAssets
             int effect = cube.RandomEffect();
             cube.Finish(effect);
             cube.ScheduleRespawn();
-            StartCoroutine(SupabaseStrokes.SavePose(config, cube));
+            StartCoroutine(PaintStore.SavePose(cube));
 
             ExitPaint();
         }
