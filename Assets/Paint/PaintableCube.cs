@@ -130,11 +130,17 @@ public class PaintableCube : MonoBehaviour
     {
         _startPos = transform.position;
         _startRot = transform.rotation;
+        // Imported models can carry a camera (the Zubi bird does). It must not take over the view.
+        foreach (var cam in GetComponentsInChildren<Camera>(true)) cam.enabled = false;
+        foreach (var listener in GetComponentsInChildren<AudioListener>(true)) listener.enabled = false;
         var filters = new List<MeshFilter>();
         foreach (var f in GetComponentsInChildren<MeshFilter>())
             if (f.sharedMesh != null) filters.Add(f);
+        var skins = new List<SkinnedMeshRenderer>(); // animated meshes (bones) such as the Zubi bird
+        foreach (var sk in GetComponentsInChildren<SkinnedMeshRenderer>())
+            if (sk.sharedMesh != null) skins.Add(sk);
 
-        if (filters.Count == 0)
+        if (filters.Count + skins.Count == 0)
         {
             Debug.LogError("PaintableCube: no meshes under " + name, this);
             enabled = false;
@@ -149,16 +155,24 @@ public class PaintableCube : MonoBehaviour
                 Debug.LogError("PaintableCube: " + f.sharedMesh.name + " cannot be painted. Select its model asset and enable Read/Write Enabled (Model tab, Advanced), then Apply.", this);
             }
 
+        foreach (var sk in skins)
+            if (!sk.sharedMesh.isReadable)
+            {
+                CanPaint = false;
+                Debug.LogError("PaintableCube: " + sk.sharedMesh.name + " cannot be painted. Enable Read/Write Enabled on its model asset, then Apply.", this);
+            }
+
         // One collider per mesh, and a shared atlas: 6 cells per mesh.
-        int cells = filters.Count * 6;
+        int meshCount = filters.Count + skins.Count;
+        int cells = meshCount * 6;
         int cols = Mathf.CeilToInt(Mathf.Sqrt(cells));
         int rows = Mathf.CeilToInt(cells / (float)cols);
         _cols = cols;
         _rows = rows;
 
-        _colliders = new Collider[filters.Count];
-        _triSides = new int[filters.Count][];
-        _meshBoundsSizes = new Vector3[filters.Count];
+        _colliders = new Collider[meshCount];
+        _triSides = new int[meshCount][];
+        _meshBoundsSizes = new Vector3[meshCount];
         for (int i = 0; i < filters.Count; i++)
         {
             var f = filters[i];
@@ -177,6 +191,28 @@ public class PaintableCube : MonoBehaviour
             mc.sharedMesh = f.sharedMesh;
         }
 
+        for (int j = 0; j < skins.Count; j++)
+        {
+            var sk = skins[j];
+            int idx = filters.Count + j;
+            var mc = sk.GetComponent<MeshCollider>();
+            if (mc == null) mc = sk.gameObject.AddComponent<MeshCollider>();
+            _colliders[idx] = mc;
+
+            if (CanPaint)
+            {
+                _triSides[idx] = new int[0];
+                Matrix4x4 meshToRoot = transform.worldToLocalMatrix * sk.transform.localToWorldMatrix;
+                sk.sharedMesh = BuildSideLayout(sk.sharedMesh, idx * 6, cols, rows, meshToRoot,
+                    out _triSides[idx], out _meshBoundsSizes[idx], true);
+            }
+
+            // A skinned mesh deforms, so its collider uses a baked snapshot (same triangles as the layout).
+            var bake = new Mesh();
+            sk.BakeMesh(bake);
+            mc.sharedMesh = bake;
+        }
+
         // Bounds of the whole object in world space (used for the 2D side view).
         var renderers = GetComponentsInChildren<Renderer>();
         _worldBounds = renderers.Length > 0 ? renderers[0].bounds : new Bounds(transform.position, Vector3.one);
@@ -191,7 +227,7 @@ public class PaintableCube : MonoBehaviour
 
         // URP Lit so the paint shows (line or unlit materials may ignore the texture).
         var lit = Shader.Find("Universal Render Pipeline/Lit");
-        _material = lit != null ? new Material(lit) : new Material(filters[0].GetComponent<MeshRenderer>().sharedMaterial);
+        _material = lit != null ? new Material(lit) : new Material(renderers[0].sharedMaterial);
         _material.mainTexture = _texture;
         foreach (var r in renderers) r.sharedMaterial = _material; // one shared material for the whole object
         PlaySpawnEffect();
@@ -248,7 +284,7 @@ public class PaintableCube : MonoBehaviour
     // Copies a mesh and lays each triangle into the UV cell of its side. The cells of this mesh start at baseCell.
     // Triangles are unshared, so each side has its own UV area in the shared atlas.
     static Mesh BuildSideLayout(Mesh src, int baseCell, int cols, int rows, Matrix4x4 meshToRoot,
-        out int[] triSide, out Vector3 rootBoundsSize)
+        out int[] triSide, out Vector3 rootBoundsSize, bool copyBones = false)
     {
         Vector3[] v = src.vertices;
         int[] t = src.triangles;
@@ -277,6 +313,8 @@ public class PaintableCube : MonoBehaviour
         var nn = hasNormals ? new Vector3[t.Length] : null;
         var nuv = new Vector2[t.Length];
         var ntri = new int[t.Length];
+        BoneWeight[] srcBones = copyBones ? src.boneWeights : null;
+        var nbones = copyBones ? new BoneWeight[t.Length] : null;
 
         for (int tri = 0; tri < triCount; tri++)
         {
@@ -296,6 +334,7 @@ public class PaintableCube : MonoBehaviour
                 nv[i] = p;
                 ntri[i] = i;
                 if (hasNormals) nn[i] = srcNormals[t[i]];
+                if (copyBones) nbones[i] = srcBones[t[i]];
 
                 Vector2 q = PlanarCoords(side, rootVertices[t[i]], min, size);
                 Vector2 inCell = new Vector2(
@@ -313,6 +352,11 @@ public class PaintableCube : MonoBehaviour
         if (hasNormals) m.normals = nn;
         else m.RecalculateNormals();
         m.RecalculateBounds();
+        if (copyBones)
+        {
+            m.boneWeights = nbones;
+            m.bindposes = src.bindposes;
+        }
         return m;
     }
 
@@ -424,6 +468,30 @@ public class PaintableCube : MonoBehaviour
     // True when a real model asset is set as Respawn Prefab (not a scene object).
     public bool HasRespawnPrefab => respawnPrefab != null && !respawnPrefab.scene.IsValid();
 
+    // Gives the copy the same Animator (controller and settings) as the source, at the same child path.
+    static void CopyAnimator(PaintableCube source, GameObject copy)
+    {
+        var srcAnim = source.GetComponentInChildren<Animator>(true);
+        if (srcAnim == null) return;
+
+        Transform target = copy.transform.Find(RelativePath(source.transform, srcAnim.transform)) ?? copy.transform;
+        var dstAnim = target.GetComponent<Animator>();
+        if (dstAnim == null) dstAnim = target.gameObject.AddComponent<Animator>();
+        dstAnim.runtimeAnimatorController = srcAnim.runtimeAnimatorController;
+        dstAnim.avatar = srcAnim.avatar;
+        dstAnim.applyRootMotion = srcAnim.applyRootMotion;
+        dstAnim.updateMode = srcAnim.updateMode;
+        dstAnim.cullingMode = srcAnim.cullingMode;
+    }
+
+    // Path from root to target, e.g. "Wings/Armature". Empty when target is the root.
+    static string RelativePath(Transform root, Transform target)
+    {
+        var parts = new List<string>();
+        for (var t = target; t != null && t != root; t = t.parent) parts.Insert(0, t.name);
+        return string.Join("/", parts);
+    }
+
     // Copies the effect and respawn settings to another origami.
     void CopySettingsTo(PaintableCube other)
     {
@@ -469,6 +537,7 @@ public class PaintableCube : MonoBehaviour
         }
 
         GameObject copy = Instantiate(source.respawnPrefab, pos, rot);
+        CopyAnimator(source, copy);
         var fresh = copy.GetComponent<PaintableCube>() ?? copy.AddComponent<PaintableCube>();
         source.CopySettingsTo(fresh);
         fresh.SetCubeId(id);
@@ -511,6 +580,7 @@ public class PaintableCube : MonoBehaviour
     // Draws a line of stamps from prevUv to uv (UV 0-1 on the object). Pass prevUv = uv for a single dab.
     public void Paint(Vector2 prevUv, Vector2 uv, Color color, int radius)
     {
+        if (_texture == null) return;
         Line(_texture, prevUv * TextureSize, uv * TextureSize, radius, color);
         _texture.Apply(false);
     }
@@ -541,7 +611,7 @@ public class PaintableCube : MonoBehaviour
     // Replays a saved stroke (UV points) exactly as it was drawn.
     public void ReplayStroke(Vector2[] points, Color color, int radius)
     {
-        if (points == null || points.Length == 0) return;
+        if (points == null || points.Length == 0 || _texture == null) return; // not set up (inactive object)
         Vector2 prev = points[0] * TextureSize;
         Stamp(_texture, prev, radius, color);
         for (int i = 1; i < points.Length; i++)

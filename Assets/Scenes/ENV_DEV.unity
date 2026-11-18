@@ -2627,29 +2627,7 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!114 &411757612
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 411757607}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 9466e734bdba45d4084a098b6bc8dd2b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PaintableCube
-  paintOneSideOnly: 0
-  cubeId: f9afc5d0c0e94a729f95433775e57db3
-  RemoteLoaded: 0
-  finishEffects:
-  - {fileID: 4870856181499625084, guid: 8d94ef051211bd64d9ab4239e9eb3ecf, type: 3}
-  effectLifetime: 10
-  respawnPrefab: {fileID: 919132149155446097, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
-  respawnDelay: 5
-  spawnEffect: {fileID: 5254787239846773937, guid: cf8af7759e21a7744b064dd5ff4eeeb1, type: 3}
-  spawnEffectLifetime: 7
---- !u!114 &411757614
+--- !u!114 &411757616
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -2666,6 +2644,28 @@ MonoBehaviour:
   turnSpeed: 180
   takeoffHeight: 3
   flightAltitude: 6
+--- !u!114 &411757617
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 411757607}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9466e734bdba45d4084a098b6bc8dd2b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PaintableCube
+  paintOneSideOnly: 0
+  cubeId: 10e213f75003468992bf1d0c4ae8ab82
+  RemoteLoaded: 0
+  finishEffects:
+  - {fileID: 4870856181499625084, guid: 8d94ef051211bd64d9ab4239e9eb3ecf, type: 3}
+  effectLifetime: 10
+  respawnPrefab: {fileID: 919132149155446097, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
+  respawnDelay: 5
+  spawnEffect: {fileID: 5254787239846773937, guid: cf8af7759e21a7744b064dd5ff4eeeb1, type: 3}
+  spawnEffectLifetime: 7
 --- !u!1 &423195264
 GameObject:
   m_ObjectHideFlags: 0
@@ -4386,6 +4386,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: origami
       objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -4395,10 +4399,10 @@ PrefabInstance:
       addedObject: {fileID: 411757611}
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 411757612}
+      addedObject: {fileID: 411757617}
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 411757614}
+      addedObject: {fileID: 411757616}
   m_SourcePrefab: {fileID: 100100000, guid: 782ea50b3bc2e684ca8964e588a39f8d, type: 3}
 --- !u!1001 &621218135
 PrefabInstance:
@@ -15371,6 +15375,71 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 1872328596859306712, guid: 9a326c21925f15e41b3148b0c55dcb2b, type: 3}
   m_PrefabInstance: {fileID: 2142422527}
   m_PrefabAsset: {fileID: 0}
+--- !u!1001 &531325545591056909
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 483883981725661240, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: flightBoundary
+      value: 
+      objectReference: {fileID: 1349939063}
+    - target: {fileID: 606308659585935080, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: respawnPrefab
+      value: 
+      objectReference: {fileID: 919132149155446097, guid: 66ea217236d509447ae0a28b42889364, type: 3}
+    - target: {fileID: 8085138858740514986, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_Name
+      value: origami bird with animation
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 64.3
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.86
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 33.57
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8899111043026901520, guid: a279bd750641b064189264f30d61bf74, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: a279bd750641b064189264f30d61bf74, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -15389,3 +15458,4 @@ SceneRoots:
   - {fileID: 268954061}
   - {fileID: 621204379}
   - {fileID: 1258227947}
+  - {fileID: 531325545591056909}

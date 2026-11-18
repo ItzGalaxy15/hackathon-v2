@@ -75,7 +75,7 @@ public static class SupabaseStrokes
         {
             PaintableCube match = null;
             foreach (var cube in cubes)
-                if (cube.CubeId == row.cube_id) { match = cube; break; }
+                if (cube.CubeId == row.cube_id && cube.gameObject.activeInHierarchy) { match = cube; break; }
 
             var pos = new Vector3(row.pos_x, row.pos_y, row.pos_z);
             var rot = new Quaternion(row.rot_x, row.rot_y, row.rot_z, row.rot_w);

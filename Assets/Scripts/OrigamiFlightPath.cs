@@ -5,6 +5,7 @@ using UnityEngine;
 public class OrigamiFlightPath : MonoBehaviour
 {
     const string flightBoundaryName = "FLy_Collision";
+    const string flyingClipName = "Armature|Flying"; // clip from the Zubi origami bird model
 
     [SerializeField] Collider flightBoundary;
     [SerializeField, Min(0.1f)] float flightSpeed = 7f;
@@ -42,6 +43,15 @@ public class OrigamiFlightPath : MonoBehaviour
             isFlying = false;
             Debug.LogError("OrigamiFlightPath could not find a point inside FLy_Collision.", flightBoundary);
         }
+    }
+
+    // Loops the bird's Flying clip while it flies (only if the model has one).
+    void PlayFlyingAnimation()
+    {
+        var anim = GetComponentInChildren<Animation>();
+        if (anim == null || anim.GetClip(flyingClipName) == null) return;
+        anim.wrapMode = WrapMode.Loop;
+        anim.Play(flyingClipName);
     }
 
     // Copies the flight settings to another origami (used when a new origami respawns).
@@ -97,6 +107,7 @@ public class OrigamiFlightPath : MonoBehaviour
         }
 
         isFlying = true;
+        PlayFlyingAnimation();
         return true;
     }
 
