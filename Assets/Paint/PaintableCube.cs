@@ -9,7 +9,7 @@ using UnityEngine;
 // paintOneSideOnly OFF: anyone can paint any side; the camera can rotate with RMB.
 public class PaintableCube : MonoBehaviour
 {
-    internal const int TextureSize = 512;
+    internal const int TextureSize = 1024; // bigger: small origami pieces need more texels
     const float CellMargin = 0.02f;
 
     [Tooltip("ON: each side is claimed by one player. OFF: the whole object is one paint area. OFF by default.")]
@@ -22,8 +22,14 @@ public class PaintableCube : MonoBehaviour
     // Sides in order: +X, -X, +Y, -Y, +Z, -Z (local space)
     static readonly Vector3[] Axes = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
 
+    int[][] _triRegions;   // per mesh: region of each triangle = mesh x side x left/right
     readonly string[] _sideOwner = new string[6]; // player id per side, null = free
     Texture2D _texture;
+    int[] _owner;        // per texel: the triangle key that owns it (-1 = nothing)
+    int[] _owner2;       // per texel: a second triangle that overlaps there (folded layers)
+    bool _dirty;         // texture changed but not uploaded yet
+    float _lastApply;
+    int[] _triOffsets;   // first triangle key of each mesh
     Material _material;
     Collider[] _colliders = new Collider[0];
     int[][] _triSides = new int[0][];   // per mesh: side (0-5) of each triangle
@@ -40,6 +46,9 @@ public class PaintableCube : MonoBehaviour
 
     // Whether this object is claimed and painted per side.
     public bool OneSide => paintOneSideOnly && CanPaint;
+
+    // Set once the mode is known (chosen by the first person, then stored).
+    public void SetOneSide(bool oneSide) => paintOneSideOnly = oneSide;
     public Bounds WorldBounds => _worldBounds;
 
     // True if this collider belongs to one of this object's paintable meshes.
@@ -164,13 +173,18 @@ public class PaintableCube : MonoBehaviour
                 Debug.LogError("PaintableCube: " + sk.sharedMesh.name + " cannot be painted. Enable Read/Write Enabled on its model asset, then Apply.", this);
             }
 
-        // One collider per mesh, and a shared atlas: 6 cells per mesh.
+        // One collider per mesh. Every triangle gets room in the atlas in proportion to its real size,
+        // all at one shared scale, so a round brush covers the same surface everywhere.
         int meshCount = filters.Count + skins.Count;
-        int cells = meshCount * 6;
-        int cols = Mathf.CeilToInt(Mathf.Sqrt(cells));
-        int rows = Mathf.CeilToInt(cells / (float)cols);
-        _cols = cols;
-        _rows = rows;
+        var sizes = new List<Vector2>();
+        if (CanPaint)
+        {
+            foreach (var f in filters) AddTriangleSizes(f.sharedMesh, transform.worldToLocalMatrix * f.transform.localToWorldMatrix, sizes);
+            foreach (var sk in skins) AddTriangleSizes(sk.sharedMesh, transform.worldToLocalMatrix * sk.transform.localToWorldMatrix, sizes);
+        }
+        float density = 1f;
+        Vector2[] triOrigin = CanPaint ? PackTriangles(sizes, out density) : null;
+        int triBase = 0;
 
         _colliders = new Collider[meshCount];
         _triSides = new int[meshCount][];
@@ -186,9 +200,10 @@ public class PaintableCube : MonoBehaviour
             {
                 _triSides[i] = new int[0];
                 Matrix4x4 meshToRoot = transform.worldToLocalMatrix * f.transform.localToWorldMatrix;
-                Mesh layout = BuildSideLayout(f.sharedMesh, i * 6, cols, rows, meshToRoot,
+                Mesh layout = BuildSideLayout(f.sharedMesh, triBase, triOrigin, density, meshToRoot,
                     out _triSides[i], out _meshBoundsSizes[i]);
                 f.sharedMesh = layout;
+                triBase += layout.triangles.Length / 3;
             }
             mc.sharedMesh = f.sharedMesh;
         }
@@ -205,14 +220,23 @@ public class PaintableCube : MonoBehaviour
             {
                 _triSides[idx] = new int[0];
                 Matrix4x4 meshToRoot = transform.worldToLocalMatrix * sk.transform.localToWorldMatrix;
-                sk.sharedMesh = BuildSideLayout(sk.sharedMesh, idx * 6, cols, rows, meshToRoot,
+                sk.sharedMesh = BuildSideLayout(sk.sharedMesh, triBase, triOrigin, density, meshToRoot,
                     out _triSides[idx], out _meshBoundsSizes[idx], true);
+                triBase += sk.sharedMesh.triangles.Length / 3;
             }
 
             // A skinned mesh deforms, so its collider uses a baked snapshot (same triangles as the layout).
             var bake = new Mesh();
             sk.BakeMesh(bake);
             mc.sharedMesh = bake;
+        }
+
+        _triRegions = new int[_colliders.Length][];
+        for (int m = 0; m < _colliders.Length; m++)
+        {
+            Mesh regionMesh = MeshOf(_colliders[m]);
+            if (regionMesh != null && _triSides[m] != null)
+                _triRegions[m] = RegionsOfPlane(m, _triSides[m].Length);
         }
 
         // Bounds of the whole object in world space (used for the 2D side view).
@@ -226,6 +250,7 @@ public class PaintableCube : MonoBehaviour
         for (int p = 0; p < pixels.Length; p++) pixels[p] = Color.white;
         _texture.SetPixels(pixels);
         _texture.Apply();
+        BuildOwnerMap();
 
         // URP Lit so the paint shows (line or unlit materials may ignore the texture).
         var lit = Shader.Find("Universal Render Pipeline/Lit");
@@ -285,7 +310,7 @@ public class PaintableCube : MonoBehaviour
 
     // Copies a mesh and lays each triangle into the UV cell of its side. The cells of this mesh start at baseCell.
     // Triangles are unshared, so each side has its own UV area in the shared atlas.
-    static Mesh BuildSideLayout(Mesh src, int baseCell, int cols, int rows, Matrix4x4 meshToRoot,
+    static Mesh BuildSideLayout(Mesh src, int baseTri, Vector2[] triOrigin, float density, Matrix4x4 meshToRoot,
         out int[] triSide, out Vector3 rootBoundsSize, bool copyBones = false)
     {
         Vector3[] v = src.vertices;
@@ -307,7 +332,6 @@ public class PaintableCube : MonoBehaviour
         rootBoundsSize = rootBounds.size;
         Vector3 min = rootBounds.min;
         Vector3 size = rootBounds.size;
-        Vector2 cellSize = new Vector2(1f / cols, 1f / rows);
 
         int triCount = t.Length / 3;
         triSide = new int[triCount];
@@ -323,26 +347,21 @@ public class PaintableCube : MonoBehaviour
             Vector3 a = rootVertices[t[tri * 3]];
             Vector3 b = rootVertices[t[tri * 3 + 1]];
             Vector3 c = rootVertices[t[tri * 3 + 2]];
-            int side = DominantSide(Vector3.Cross(b - a, c - a));
-            triSide[tri] = side;
+            triSide[tri] = DominantSide(Vector3.Cross(b - a, c - a));
 
-            int cell = baseCell + side;
-            Vector2 origin = new Vector2((cell % cols) * cellSize.x, (cell / cols) * cellSize.y);
+            // Every triangle has its own region, so no UV is shared: nothing can mirror onto another surface.
+            Vector2 origin = triOrigin[baseTri + tri];
+            Vector2[] flat = Unfold(a, b, c);
 
             for (int k = 0; k < 3; k++)
             {
                 int i = tri * 3 + k;
-                Vector3 p = v[t[i]];
-                nv[i] = p;
+                nv[i] = v[t[i]];
                 ntri[i] = i;
                 if (hasNormals) nn[i] = srcNormals[t[i]];
                 if (copyBones) nbones[i] = srcBones[t[i]];
 
-                Vector2 q = PlanarCoords(side, rootVertices[t[i]], min, size);
-                Vector2 inCell = new Vector2(
-                    CellMargin + (1 - 2 * CellMargin) * q.x,
-                    CellMargin + (1 - 2 * CellMargin) * q.y);
-                nuv[i] = origin + Vector2.Scale(inCell, cellSize);
+                nuv[i] = (origin + flat[k] * density) / TextureSize;
             }
         }
 
@@ -362,6 +381,79 @@ public class PaintableCube : MonoBehaviour
         return m;
     }
 
+    // Lays a triangle flat (same edge lengths), in world units, with its corner at (0,0).
+    static Vector2[] Unfold(Vector3 a, Vector3 b, Vector3 c)
+    {
+        float e0 = Vector3.Distance(a, b), e1 = Vector3.Distance(a, c), e2 = Vector3.Distance(b, c);
+        Vector2 p0 = Vector2.zero;
+        Vector2 p1 = new Vector2(e0, 0f);
+        float x = e0 > 1e-6f ? (e1 * e1 - e2 * e2 + e0 * e0) / (2f * e0) : 0f;
+        float y = Mathf.Sqrt(Mathf.Max(0f, e1 * e1 - x * x));
+        Vector2 p2 = new Vector2(x, y);
+
+        float minX = Mathf.Min(p0.x, Mathf.Min(p1.x, p2.x)), maxX = Mathf.Max(p0.x, Mathf.Max(p1.x, p2.x));
+        float minY = Mathf.Min(p0.y, Mathf.Min(p1.y, p2.y)), maxY = Mathf.Max(p0.y, Mathf.Max(p1.y, p2.y));
+        Vector2 offset = new Vector2(minX, minY);
+        return new[] { p0 - offset, p1 - offset, p2 - offset };
+    }
+
+    // Width and height of every triangle's flat shape (world units), in triangle order.
+    static void AddTriangleSizes(Mesh src, Matrix4x4 meshToRoot, List<Vector2> sizes)
+    {
+        Vector3[] v = src.vertices;
+        int[] t = src.triangles;
+        for (int tri = 0; tri < t.Length / 3; tri++)
+        {
+            Vector2[] flat = Unfold(meshToRoot.MultiplyPoint3x4(v[t[tri * 3]]),
+                meshToRoot.MultiplyPoint3x4(v[t[tri * 3 + 1]]),
+                meshToRoot.MultiplyPoint3x4(v[t[tri * 3 + 2]]));
+            sizes.Add(new Vector2(Mathf.Max(flat[0].x, flat[1].x, flat[2].x), Mathf.Max(flat[0].y, flat[1].y, flat[2].y)));
+        }
+    }
+
+    // Packs every triangle into the texture at one shared scale (texels per world unit).
+    // Returns the texel origin of each triangle; density is the scale that fits.
+    static Vector2[] PackTriangles(List<Vector2> sizes, out float density)
+    {
+        float total = 0f;
+        foreach (var s in sizes) total += Mathf.Max(s.x, 1e-4f) * Mathf.Max(s.y, 1e-4f);
+        density = total > 0f ? Mathf.Sqrt(TextureSize * TextureSize * 0.8f / total) : 1f;
+        Vector2[] origins;
+        int guard = 0;
+        while (!TryPack(sizes, density, out origins) && guard++ < 200)
+            density *= 0.95f;
+        return origins;
+    }
+
+    // Shelf packing of each triangle's padded box, tallest first. False if the texture is too small.
+    static bool TryPack(List<Vector2> sizes, float density, out Vector2[] origins)
+    {
+        const float pad = 2f;
+        int n = sizes.Count;
+        origins = new Vector2[n];
+        var rw = new float[n];
+        var rh = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            rw[i] = Mathf.Ceil(sizes[i].x * density) + 2f * pad;
+            rh[i] = Mathf.Ceil(sizes[i].y * density) + 2f * pad;
+        }
+        var order = new List<int>();
+        for (int i = 0; i < n; i++) order.Add(i);
+        order.Sort((p, q) => rh[q].CompareTo(rh[p]));
+
+        float x = 0f, y = 0f, shelf = 0f;
+        foreach (int i in order)
+        {
+            if (x + rw[i] > TextureSize) { x = 0f; y += shelf; shelf = 0f; }
+            if (y + rh[i] > TextureSize) return false;
+            origins[i] = new Vector2(x + pad, y + pad);
+            x += rw[i];
+            shelf = Mathf.Max(shelf, rh[i]);
+        }
+        return true;
+    }
+
     // Which of the six sides a face normal points to.
     static int DominantSide(Vector3 n)
     {
@@ -369,21 +461,6 @@ public class PaintableCube : MonoBehaviour
         int axis = (ax >= ay && ax >= az) ? 0 : (ay >= az ? 1 : 2);
         bool positive = n[axis] >= 0;
         return axis * 2 + (positive ? 0 : 1);
-    }
-
-    // 0-1 position of a vertex on its side's plane.
-    static Vector2 PlanarCoords(int side, Vector3 p, Vector3 min, Vector3 size)
-    {
-        Vector3 q = new Vector3(
-            Mathf.Clamp01((p.x - min.x) / Mathf.Max(size.x, 1e-4f)),
-            Mathf.Clamp01((p.y - min.y) / Mathf.Max(size.y, 1e-4f)),
-            Mathf.Clamp01((p.z - min.z) / Mathf.Max(size.z, 1e-4f)));
-        switch (side / 2)
-        {
-            case 0: return new Vector2(q.z, q.y); // X sides
-            case 1: return new Vector2(q.x, q.z); // Y sides
-            default: return new Vector2(q.x, q.y); // Z sides
-        }
     }
 
     // One side per player: returns their side (same every time), or a random free side, or -1 if none left.
@@ -407,6 +484,176 @@ public class PaintableCube : MonoBehaviour
     {
         if (side >= 0 && side < 6) _sideOwner[side] = playerId;
     }
+
+    // Region of a triangle (global id), or -1 if unknown.
+    public int RegionOf(Collider col, int tri)
+    {
+        int m = System.Array.IndexOf(_colliders, col);
+        if (m < 0 || _triRegions == null || _triRegions[m] == null || tri < 0 || tri >= _triRegions[m].Length) return -1;
+        return _triRegions[m][tri];
+    }
+
+    // Region of every triangle, from its plane. Region Of Plane gives each plane its region (planes with the
+    // same number form one region). Planes not listed keep their own region.
+    [Tooltip("Region number per plane, in the order the planes appear under this object. Same number = one region. Empty = every plane is its own region.")]
+    public int[] regionOfPlane = new int[0];
+
+    int[] RegionsOfPlane(int planeIndex, int triCount)
+    {
+        int region = planeIndex < regionOfPlane.Length ? regionOfPlane[planeIndex] : planeIndex;
+        var result = new int[triCount];
+        for (int tri = 0; tri < triCount; tri++) result[tri] = region;
+        return result;
+    }
+
+    // Grey overlay on the region under the cursor (selection mode).
+    readonly List<GameObject> _hoverObjs = new List<GameObject>();
+    int _hoverRegion = -1;
+    Material _hoverMat;
+
+    public void ShowRegionHover(int region)
+    {
+        if (region == _hoverRegion) return;
+        HideRegionHover();
+        if (region < 0 || _triRegions == null) return;
+        _hoverRegion = region;
+
+        if (_hoverMat == null)
+        {
+            _hoverMat = new Material(Shader.Find("Sprites/Default"));
+            _hoverMat.color = new Color(0.55f, 0.55f, 0.55f, 0.55f);
+        }
+        for (int m = 0; m < _colliders.Length; m++)
+        {
+            Mesh mesh = MeshOf(_colliders[m]);
+            if (mesh == null || _triRegions[m] == null) continue;
+            Mesh overlay = BuildRegionMesh(mesh, _triRegions[m], region);
+            if (overlay == null) continue;
+
+            var go = new GameObject("RegionHover");
+            go.transform.SetParent(_colliders[m].transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = overlay;
+            go.AddComponent<MeshRenderer>().sharedMaterial = _hoverMat;
+            _hoverObjs.Add(go);
+        }
+    }
+
+    public void HideRegionHover()
+    {
+        foreach (var go in _hoverObjs) if (go != null) Destroy(go);
+        _hoverObjs.Clear();
+        _hoverRegion = -1;
+    }
+
+    // The triangles of one region, lifted slightly off the surface.
+    static Mesh BuildRegionMesh(Mesh mesh, int[] triRegion, int region)
+    {
+        Vector3[] v = mesh.vertices;
+        int[] t = mesh.triangles;
+        var points = new List<Vector3>();
+        var indices = new List<int>();
+        for (int tri = 0; tri < triRegion.Length; tri++)
+        {
+            if (triRegion[tri] != region) continue;
+            Vector3 a = v[t[tri * 3]], b = v[t[tri * 3 + 1]], c = v[t[tri * 3 + 2]];
+            Vector3 lift = Vector3.Cross(b - a, c - a).normalized * 0.002f;
+            foreach (var p in new[] { a, b, c })
+            {
+                indices.Add(points.Count);
+                points.Add(p + lift);
+            }
+        }
+        if (points.Count == 0) return null;
+
+        var overlay = new Mesh { name = "Region hover" };
+        overlay.indexFormat = points.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+        overlay.SetVertices(points);
+        overlay.SetTriangles(indices, 0);
+        overlay.RecalculateBounds();
+        return overlay;
+    }
+
+    // One-side mode: outlines the boundary of the chosen region so the player sees the area to paint.
+    readonly List<GameObject> _outlines = new List<GameObject>();
+
+    public void ShowRegionOutline(int region)
+    {
+        HideRegionOutline();
+        if (!OneSide) return;
+
+        Material mat = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color"));
+        mat.color = Color.yellow;
+        for (int m = 0; m < _colliders.Length; m++)
+        {
+            Mesh mesh = MeshOf(_colliders[m]);
+            if (mesh == null || _triSides[m] == null) continue;
+            Mesh lines = BuildSideEdgeMesh(mesh, _triRegions[m], region);
+            if (lines == null) continue;
+
+            var go = new GameObject("SideOutline");
+            go.transform.SetParent(_colliders[m].transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = lines;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            _outlines.Add(go);
+        }
+    }
+
+    public void HideRegionOutline()
+    {
+        foreach (var go in _outlines) if (go != null) Destroy(go);
+        _outlines.Clear();
+    }
+
+    class EdgeInfo { public Vector3 A, B, N; public int Count; }
+
+    // Boundary edges of one side: edges used by exactly one triangle of that side. Drawn as a line mesh.
+    static Mesh BuildSideEdgeMesh(Mesh mesh, int[] triSide, int side)
+    {
+        Vector3[] v = mesh.vertices;
+        int[] t = mesh.triangles;
+        var edges = new Dictionary<(Vector3Int, Vector3Int), EdgeInfo>();
+        for (int tri = 0; tri < triSide.Length; tri++)
+        {
+            if (triSide[tri] != side) continue;
+            Vector3 a = v[t[tri * 3]], b = v[t[tri * 3 + 1]], c = v[t[tri * 3 + 2]];
+            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+            Vector3[] corners = { a, b, c };
+            for (int e = 0; e < 3; e++)
+            {
+                Vector3 p = corners[e], q = corners[(e + 1) % 3];
+                Vector3Int kp = Quantize(p), kq = Quantize(q);
+                bool kpFirst = kp.x != kq.x ? kp.x < kq.x : kp.y != kq.y ? kp.y < kq.y : kp.z <= kq.z;
+                var key = kpFirst ? (kp, kq) : (kq, kp);
+                if (!edges.TryGetValue(key, out EdgeInfo info))
+                {
+                    info = new EdgeInfo { A = p, B = q, N = n };
+                    edges[key] = info;
+                }
+                info.Count++;
+            }
+        }
+
+        var points = new List<Vector3>();
+        var indices = new List<int>();
+        foreach (var info in edges.Values)
+        {
+            if (info.Count != 1) continue; // shared by two triangles of this side: inside the side
+            Vector3 lift = info.N * 0.003f; // lift the line off the surface so it does not hide
+            indices.Add(points.Count); points.Add(info.A + lift);
+            indices.Add(points.Count); points.Add(info.B + lift);
+        }
+        if (points.Count == 0) return null;
+
+        var lineMesh = new Mesh { name = "Side outline" };
+        lineMesh.indexFormat = points.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+        lineMesh.SetVertices(points);
+        lineMesh.SetIndices(indices.ToArray(), MeshTopology.Lines, 0);
+        lineMesh.RecalculateBounds();
+        return lineMesh;
+    }
+
+    static Vector3Int Quantize(Vector3 p) => new Vector3Int(
+        Mathf.RoundToInt(p.x * 10000f), Mathf.RoundToInt(p.y * 10000f), Mathf.RoundToInt(p.z * 10000f));
 
     // Head-on orthographic view of a side: camera pose and half-height of the view.
     public void GetFaceView(int side, float distance, out Vector3 pos, out Quaternion rot, out float halfHeight)
@@ -597,11 +844,160 @@ public class PaintableCube : MonoBehaviour
     public Vector3 SideDirection(int side) => transform.TransformDirection(Axes[side]).normalized;
 
     // Draws a line of stamps from prevUv to uv (UV 0-1 on the object). Pass prevUv = uv for a single dab.
-    public void Paint(Vector2 prevUv, Vector2 uv, Color color, int radius)
+    public void Paint(Vector2 prevUv, Vector2 uv, Color color, int radius, int tri = -1)
     {
         if (_texture == null) return;
-        Line(_texture, prevUv * TextureSize, uv * TextureSize, radius, color);
+        if (tri < 0 || _owner == null) Line(_texture, prevUv * TextureSize, uv * TextureSize, radius, color);
+        else LineMasked(_texture, prevUv * TextureSize, uv * TextureSize, radius, color, tri);
+        _dirty = true; // uploaded in LateUpdate (throttled), so painting stays responsive
+    }
+
+    void LateUpdate()
+    {
+        if (_dirty && Time.time - _lastApply >= 0.05f) ApplyPaint();
+    }
+
+    // Uploads the painted texture now (called when a stroke ends).
+    public void ApplyPaint()
+    {
+        if (!_dirty || _texture == null) return;
         _texture.Apply(false);
+        _dirty = false;
+        _lastApply = Time.time;
+    }
+
+    // Triangle key of a hit triangle on this object (-1 if unknown).
+    public int TriangleKey(Collider col, int tri)
+    {
+        int m = System.Array.IndexOf(_colliders, col);
+        if (m < 0 || _triOffsets == null) return -1;
+        return _triOffsets[m] + tri;
+    }
+
+    // Marks, per texel, which triangle owns it, by rasterizing every triangle in UV space.
+    void BuildOwnerMap()
+    {
+        if (!CanPaint) return;
+        _owner = new int[TextureSize * TextureSize];
+        System.Array.Fill(_owner, -1);
+        _owner2 = new int[TextureSize * TextureSize];
+        System.Array.Fill(_owner2, -1);
+        _triOffsets = new int[_colliders.Length];
+        int offset = 0;
+        for (int m = 0; m < _colliders.Length; m++)
+        {
+            _triOffsets[m] = offset;
+            Mesh mesh = MeshOf(_colliders[m]);
+            if (mesh == null) continue;
+            Vector2[] uv = mesh.uv;
+            int[] tris = mesh.triangles;
+            int triCount = tris.Length / 3;
+            for (int t = 0; t < triCount; t++)
+            {
+                Vector2 ua = uv[tris[t * 3]], ub = uv[tris[t * 3 + 1]], uc = uv[tris[t * 3 + 2]];
+                if (!RasterizeTriangle(ua, ub, uc, offset + t))
+                {
+                    // Too small to contain a texel center: claim the texel at its center instead.
+                    Vector2 center = (ua + ub + uc) / 3f * TextureSize;
+                    int cx = Mathf.Clamp(Mathf.FloorToInt(center.x), 0, TextureSize - 1);
+                    int cy = Mathf.Clamp(Mathf.FloorToInt(center.y), 0, TextureSize - 1);
+                    Claim(cy * TextureSize + cx, offset + t);
+                }
+            }
+            offset += triCount;
+        }
+        FillGaps();
+    }
+
+    // Unclaimed texels next to a claimed one take that owner (closes hairline gaps on thin edges).
+    void FillGaps()
+    {
+        for (int pass = 0; pass < 2; pass++)
+        {
+            int[] before = (int[])_owner.Clone();
+            for (int y = 0; y < TextureSize; y++)
+                for (int x = 0; x < TextureSize; x++)
+                {
+                    int idx = y * TextureSize + x;
+                    if (before[idx] != -1) continue;
+                    int found = -1;
+                    if (x > 0 && before[idx - 1] != -1) found = before[idx - 1];
+                    else if (x < TextureSize - 1 && before[idx + 1] != -1) found = before[idx + 1];
+                    else if (y > 0 && before[idx - TextureSize] != -1) found = before[idx - TextureSize];
+                    else if (y < TextureSize - 1 && before[idx + TextureSize] != -1) found = before[idx + TextureSize];
+                    if (found != -1) _owner[idx] = found;
+                }
+        }
+    }
+
+    void Claim(int idx, int key)
+    {
+        if (_owner[idx] == -1) _owner[idx] = key;
+        else if (_owner[idx] != key && _owner2[idx] == -1) _owner2[idx] = key;
+    }
+
+    bool Owns(int idx, int tri) => _owner[idx] == tri || _owner2[idx] == tri;
+
+    static Mesh MeshOf(Collider col)
+    {
+        var mf = col.GetComponent<MeshFilter>();
+        if (mf != null) return mf.sharedMesh;
+        var sk = col.GetComponent<SkinnedMeshRenderer>();
+        return sk != null ? sk.sharedMesh : null;
+    }
+
+    bool RasterizeTriangle(Vector2 a, Vector2 b, Vector2 c, int key)
+    {
+        bool any = false;
+        a *= TextureSize; b *= TextureSize; c *= TextureSize;
+        int x0 = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(a.x, Mathf.Min(b.x, c.x))), 0, TextureSize - 1);
+        int x1 = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(a.x, Mathf.Max(b.x, c.x))), 0, TextureSize - 1);
+        int y0 = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(a.y, Mathf.Min(b.y, c.y))), 0, TextureSize - 1);
+        int y1 = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(a.y, Mathf.Max(b.y, c.y))), 0, TextureSize - 1);
+        float den = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+        if (Mathf.Abs(den) < 1e-9f) return false;
+
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                float px = x + 0.5f, py = y + 0.5f;
+                float u = ((b.y - c.y) * (px - c.x) + (c.x - b.x) * (py - c.y)) / den;
+                float v = ((c.y - a.y) * (px - c.x) + (a.x - c.x) * (py - c.y)) / den;
+                float w = 1f - u - v;
+                if (u >= -1e-4f && v >= -1e-4f && w >= -1e-4f)
+                {
+                    Claim(y * TextureSize + x, key);
+                    any = true;
+                }
+            }
+        return any;
+    }
+
+    void LineMasked(Texture2D tex, Vector2 a, Vector2 b, int radius, Color color, int tri)
+    {
+        int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) / Mathf.Max(1, radius * 0.5f)));
+        for (int s = 0; s <= steps; s++)
+            StampMasked(tex, Vector2.Lerp(a, b, s / (float)steps), radius, color, tri);
+    }
+
+    // Like Stamp, but only writes texels owned by the given triangle.
+    void StampMasked(Texture2D tex, Vector2 center, int r, Color color, int tri)
+    {
+        int cx = Mathf.FloorToInt(center.x), cy = Mathf.FloorToInt(center.y);
+        int x0 = Mathf.Clamp(cx - r, 0, TextureSize - 1), x1 = Mathf.Clamp(cx + r, 0, TextureSize - 1);
+        int y0 = Mathf.Clamp(cy - r, 0, TextureSize - 1), y1 = Mathf.Clamp(cy + r, 0, TextureSize - 1);
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        Color[] px = tex.GetPixels(x0, y0, w, h);
+        for (int j = 0; j < h; j++)
+            for (int i = 0; i < w; i++)
+            {
+                int ix = x0 + i, iy = y0 + j;
+                float dx = ix + 0.5f - center.x, dy = iy + 0.5f - center.y;
+                if (dx * dx + dy * dy > r * r) continue;
+                if (_owner != null && !Owns(iy * TextureSize + ix, tri)) continue;
+                px[j * w + i] = color;
+            }
+        tex.SetPixels(x0, y0, w, h, px);
     }
 
     // Schildert alleen binnen het textuurvak van deze zijde.
@@ -627,20 +1023,26 @@ public class PaintableCube : MonoBehaviour
         _texture.Apply(false);
     }
 
-    // Replays a saved stroke (UV points) exactly as it was drawn.
-    public void ReplayStroke(Vector2[] points, Color color, int radius)
+    // Replays a saved stroke: each point paints on its own triangle, continuing from that triangle's last point.
+    public void ReplayStroke(Vector2[] points, int[] tris, Color color, int radius)
     {
         if (points == null || points.Length == 0 || _texture == null) return; // not set up (inactive object)
-        Vector2 prev = points[0] * TextureSize;
-        Stamp(_texture, prev, radius, color);
-        for (int i = 1; i < points.Length; i++)
+        var last = new Dictionary<int, Vector2>();
+        for (int i = 0; i < points.Length; i++)
         {
-            Vector2 cur = points[i] * TextureSize;
-            Line(_texture, prev, cur, radius, color);
-            prev = cur;
+            int key = TriAt(tris, i);
+            Vector2 cur = points[i];
+            bool had = last.TryGetValue(key, out Vector2 lp);
+            if (had && Vector2.Distance(lp, cur) < 1e-4f) continue;
+            Vector2 prev = had ? lp : cur;
+            if (key < 0 || _owner == null) Line(_texture, prev * TextureSize, cur * TextureSize, radius, color);
+            else LineMasked(_texture, prev * TextureSize, cur * TextureSize, radius, color, key);
+            last[key] = cur;
         }
         _texture.Apply(false);
     }
+
+    static int TriAt(int[] tris, int i) => tris != null && i < tris.Length ? tris[i] : -1;
 
     static void Line(Texture2D tex, Vector2 a, Vector2 b, int radius, Color color)
     {
@@ -684,7 +1086,7 @@ public class PaintableCube : MonoBehaviour
         int meshIndex = System.Array.IndexOf(_colliders, col);
         if (meshIndex < 0 || side < 0 || side >= 6 || _cols == 0 || _rows == 0) return false;
 
-        int cell = meshIndex * 6 + side;
+        int cell = meshIndex * 12 + side * 2; // left cell of the side
         float cellWidth = TextureSize / (float)_cols;
         float cellHeight = TextureSize / (float)_rows;
         float marginX = cellWidth * CellMargin;

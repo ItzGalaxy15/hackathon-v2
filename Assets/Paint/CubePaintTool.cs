@@ -46,14 +46,20 @@ namespace StarterAssets
         StarterAssetsInputs _input;
         bool _paintMode;
         bool _claiming;
+        bool _selecting;               // one-side mode: choosing a side first
+        bool _choosingMode;            // first interaction: pick One side or Free draw
+        PaintableCube _modeCube;
+        bool _modeOneSide = true;
+        PaintableCube _selectCube;
         bool _eraser;          // eraser paints the white base back, with the same brush size
         PaintableCube _paintCube;   // the object this paint session is on
         int _paintFace = -1;        // the side for this session (0 in whole object mode)
-        bool _hasLast;
         readonly List<Vector2> _points = new List<Vector2>(); // UVs of the stroke in progress
+        readonly List<int> _pointTris = new List<int>();     // triangle key of each point (only its triangle paints)
         Color _strokeColor;
         int _strokeRadius;
-        Vector2 _lastUv;
+        readonly Dictionary<int, Vector2> _lastUvByKey = new Dictionary<int, Vector2>(); // last point per triangle in this stroke
+        readonly List<PaintHit> _hits = new List<PaintHit>();
 
         // Whole-object paint camera: orbits the object around _orbitCenter.
         float _orbitYaw, _orbitPitch, _orbitDistance;
@@ -127,6 +133,25 @@ namespace StarterAssets
             var mouse = Mouse.current;
             if (kb == null || mouse == null || _cam == null) return;
 
+            // Keep the cursor usable while a paint panel is open (focus changes can re-lock it).
+            if (_paintMode || _selecting || _choosingMode)
+            {
+                if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+                if (!Cursor.visible) Cursor.visible = true;
+            }
+
+            if (_choosingMode)
+            {
+                HandleModeChoice(kb, mouse);
+                return;
+            }
+
+            if (_selecting)
+            {
+                HandleSelect(kb, mouse);
+                return;
+            }
+
             if (_paintMode)
             {
                 if (kb.eKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame)
@@ -141,7 +166,7 @@ namespace StarterAssets
                     _input.look = Vector2.zero;
                     _input.move = Vector2.zero;
                 }
-                if (!_paintCube.OneSide) OrbitPaintCamera(mouse);
+                OrbitPaintCamera(mouse); // RMB rotates and the wheel / middle drag zooms, in every mode
 
                 for (int i = 0; i < ColorKeys.Length && i < palette.Length; i++)
                     if (kb[ColorKeys[i]].wasPressedThisFrame) SetBrushColor(palette[i]);
@@ -157,31 +182,29 @@ namespace StarterAssets
                 if (!mouse.leftButton.isPressed || overUi)
                 {
                     FlushStroke();
-                    _hasLast = false;
                 }
                 else
                 {
+                    // Paint every surface under the cursor (overlapping layers included), each on its own triangle.
                     Ray ray = _cam.ScreenPointToRay(mouse.position.ReadValue());
-                    bool hit = TryHit(ray, out var cube, out int side, out Vector2 uv);
-                    if (hit && cube == _paintCube && (!cube.OneSide || side == _paintFace))
+                    bool any = false;
+                    foreach (var hit in CollectHits(ray))
                     {
+                        if (hit.Cube != _paintCube || (_paintCube.OneSide && hit.Region != _paintFace)) continue;
+                        bool had = _lastUvByKey.TryGetValue(hit.Key, out Vector2 lp);
+                        any = true;
+                        if (had && Vector2.Distance(lp, hit.Uv) < 1e-4f) continue; // cursor still on this spot
                         if (_points.Count == 0)
                         {
                             _strokeColor = _eraser ? Color.white : _brushColor; // color (or eraser) and size fixed per stroke
                             _strokeRadius = _brushSize;
                         }
-                        Vector2 prev = _hasLast ? _lastUv : uv;
-                        _paintCube.Paint(prev, uv, _strokeColor, _strokeRadius);
-                        if (_points.Count == 0 || Vector2.Distance(_points[_points.Count - 1], uv) > 0.001f)
-                            _points.Add(uv);
-                        _lastUv = uv;
-                        _hasLast = true;
+                        _paintCube.Paint(had ? lp : hit.Uv, hit.Uv, _strokeColor, _strokeRadius, hit.Key);
+                        _points.Add(hit.Uv);
+                        _pointTris.Add(hit.Key);
+                        _lastUvByKey[hit.Key] = hit.Uv;
                     }
-                    else
-                    {
-                        FlushStroke(); // cursor left the painted area: the stroke ends here
-                        _hasLast = false;
-                    }
+                    if (!any) FlushStroke(); // nothing of this object under the cursor: the stroke ends
                 }
             }
             else if (kb.eKey.wasPressedThisFrame)
@@ -193,6 +216,34 @@ namespace StarterAssets
         }
 
         Ray CenterRay() => _cam.ScreenPointToRay(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
+
+        struct PaintHit
+        {
+            public PaintableCube Cube;
+            public int Key;
+            public int Region;
+            public Vector2 Uv;
+        }
+
+        // Every paintable surface under the cursor (all layers), with its triangle key and UV at that point.
+        List<PaintHit> CollectHits(Ray ray)
+        {
+            _hits.Clear();
+            foreach (var h in Physics.RaycastAll(ray, aimDistance))
+            {
+                var c = h.collider.GetComponentInParent<PaintableCube>();
+                if (c == null || !c.CanPaint || !c.OwnsCollider(h.collider)) continue;
+                if (Vector3.Distance(h.point, transform.position) > reach) continue;
+                _hits.Add(new PaintHit
+                {
+                    Cube = c,
+                    Key = c.TriangleKey(h.collider, h.triangleIndex),
+                    Region = c.RegionOf(h.collider, h.triangleIndex),
+                    Uv = h.textureCoord
+                });
+            }
+            return _hits;
+        }
 
         // Finds the nearest paintable surface within a small sphere around the aim ray.
         // Returns the object, the side under the aim (0 in whole object mode) and the UV there.
@@ -237,75 +288,203 @@ namespace StarterAssets
             _claiming = true;
             if (!cube.RemoteLoaded)
                 yield return StartCoroutine(PaintStore.Load(cube));
+            _claiming = false;
 
             if (cube.Finished)
             {
-                _claiming = false;
                 Debug.Log("CubePaintTool: this drawing is finished.");
                 yield break;
             }
 
-            int side = 0; // whole object mode: no claim
-            if (cube.OneSide)
+            if (!PaintStore.HasMode(cube, out bool oneSide))
             {
-                side = -1;
-                yield return StartCoroutine(PaintStore.Claim(cube, PlayerId, s => side = s));
-            }
-            _claiming = false;
-
-            if (side < 0)
-            {
-                Debug.LogWarning("CubePaintTool: all sides of this object are taken.");
+                StartModeChoice(cube); // the first person decides how this object is drawn
                 yield break;
             }
-            StartSession(cube, side);
-        }
 
-        void StartSession(PaintableCube cube, int side)
-        {
-            _paintMode = true;
-            _paintCube = cube;
-            _paintFace = side;
-            _hasLast = false;
-            _drag = Drag.None;
-
+            cube.SetOneSide(oneSide);
             if (cube.OneSide)
             {
-                // Head-on 2D view of your side.
-                cube.GetFaceView(side, paintViewDistance, out Vector3 pos, out Quaternion rot, out float halfHeight);
-                _paintCam.transform.SetPositionAndRotation(pos, rot);
-                _paintCam.orthographicSize = halfHeight;
-                _playerCam.enabled = false;
-                _paintCam.enabled = true;
-                _cam = _paintCam;
+                int mine = PaintStore.MyRegion(cube, PlayerId);
+                if (mine >= 0)
+                {
+                    EnterOrbit(cube); // already has a side here: back to it
+                    StartSession(cube, mine);
+                    yield break;
+                }
+                StartSelect(cube); // one-side: choose a side first
+                yield break;
+            }
+
+            EnterOrbit(cube);
+            StartSession(cube, 0);
+        }
+
+        void StartModeChoice(PaintableCube cube)
+        {
+            _choosingMode = true;
+            _modeCube = cube;
+            _modeOneSide = true;
+            EnterOrbit(cube);
+            SetPlayerVisible(false);
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        Rect ModeToggleRect => new Rect(Screen.width / 2f - 110f, Screen.height / 2f + 40f, 220f, 40f);
+        Rect ModeStartRect => new Rect(Screen.width / 2f - 110f, Screen.height / 2f + 92f, 220f, 40f);
+
+        void HandleModeChoice(Keyboard kb, Mouse mouse)
+        {
+            if (kb.escapeKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame)
+            {
+                _choosingMode = false;
+                _modeCube = null;
+                ExitCamera();
+                return;
+            }
+
+            OrbitPaintCamera(mouse);
+            if (!mouse.leftButton.wasPressedThisFrame) return;
+
+            Vector2 gp = GuiMouse(mouse);
+            if (ModeToggleRect.Contains(gp))
+            {
+                _modeOneSide = !_modeOneSide;
+            }
+            else if (ModeStartRect.Contains(gp))
+            {
+                PaintableCube cube = _modeCube;
+                _choosingMode = false;
+                _modeCube = null;
+                StartCoroutine(ConfirmMode(cube, _modeOneSide));
+            }
+        }
+
+        IEnumerator ConfirmMode(PaintableCube cube, bool oneSide)
+        {
+            PaintStore.SetMode(cube, oneSide);
+            cube.SetOneSide(oneSide);
+            if (cube.OneSide)
+            {
+                StartSelect(cube);
             }
             else
             {
-                // Whole object: zoom in and orbit the object (RMB rotates, wheel zooms).
-                cube.GetOrbitView(out _orbitCenter, out float radius);
-                _orbitDistance = Mathf.Max(radius * 2.5f, 0.5f);
-                Quaternion look = Quaternion.LookRotation(-(_playerCam.transform.position - _orbitCenter).normalized);
-                _orbitYaw = look.eulerAngles.y;
-                _orbitPitch = Mathf.DeltaAngle(0f, look.eulerAngles.x);
-                _paintCam.orthographic = false;
-                _paintCam.fieldOfView = 50f;
-                _playerCam.enabled = false;
-                _paintCam.enabled = true;
-                _cam = _paintCam;
-                UpdateOrbitCamera();
+                EnterOrbit(cube);
+                StartSession(cube, 0);
             }
+            yield break;
+        }
+
+        // Selection mode: the camera orbits, the region under the cursor is shown grey, LMB picks it.
+        void StartSelect(PaintableCube cube)
+        {
+            _selecting = true;
+            _selectCube = cube;
+            EnterOrbit(cube);
+            SetPlayerVisible(false);
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        void HandleSelect(Keyboard kb, Mouse mouse)
+        {
+            if (kb.eKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame)
+            {
+                CancelSelect();
+                return;
+            }
+
+            OrbitPaintCamera(mouse);
+            Ray ray = _cam.ScreenPointToRay(mouse.position.ReadValue());
+            int region = -1;
+            foreach (var hit in CollectHits(ray))
+                if (hit.Cube == _selectCube) { region = hit.Region; break; }
+
+            // A region someone else has is not offered.
+            if (region >= 0 && PaintStore.RegionOwner(_selectCube, region) is string owner && owner != PlayerId)
+                region = -1;
+            _selectCube.ShowRegionHover(region);
+
+            if (mouse.leftButton.wasPressedThisFrame && region >= 0)
+                StartCoroutine(SelectRegion(_selectCube, region));
+        }
+
+        IEnumerator SelectRegion(PaintableCube cube, int region)
+        {
+            _selecting = false;
+            cube.HideRegionHover();
+
+            int claimed = -1;
+            yield return StartCoroutine(PaintStore.ClaimRegion(cube, PlayerId, region, r => claimed = r));
+            if (claimed < 0)
+            {
+                Debug.LogWarning("CubePaintTool: that side is taken, or you already have a side on this object.");
+                CancelSelect();
+                yield break;
+            }
+            _selectCube = null;
+            StartSession(cube, claimed);
+        }
+
+        void CancelSelect()
+        {
+            _selectCube?.HideRegionHover();
+            _selecting = false;
+            _selectCube = null;
+            ExitCamera();
+        }
+
+        // Orbit camera around the object (used by selection and whole-object painting).
+        void EnterOrbit(PaintableCube cube)
+        {
+            cube.GetOrbitView(out _orbitCenter, out float radius);
+            _orbitDistance = Mathf.Max(radius * 2.5f, 0.5f);
+            Quaternion look = Quaternion.LookRotation(-(_playerCam.transform.position - _orbitCenter).normalized);
+            _orbitYaw = look.eulerAngles.y;
+            _orbitPitch = Mathf.DeltaAngle(0f, look.eulerAngles.x);
+            _paintCam.orthographic = false;
+            _paintCam.fieldOfView = 50f;
+            _playerCam.enabled = false;
+            _paintCam.enabled = true;
+            _cam = _paintCam;
+            UpdateOrbitCamera();
+        }
+
+        void StartSession(PaintableCube cube, int region)
+        {
+            _paintMode = true;
+            _paintCube = cube;
+            _paintFace = region;
+            if (cube.OneSide) cube.ShowRegionOutline(region); // show the area to paint
+            _lastUvByKey.Clear();
+            _drag = Drag.None;
 
             SetPlayerVisible(false); // the Player must not block the camera
             Cursor.lockState = CursorLockMode.None; // mouse becomes the brush
             Cursor.visible = true;
         }
 
+        void ExitCamera()
+        {
+            SetPlayerVisible(true);
+            _paintCam.enabled = false;
+            _playerCam.enabled = true;
+            _cam = _playerCam;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
         // Sends the stroke in progress to the database and starts a new one.
         void FlushStroke()
         {
+            _paintCube?.ApplyPaint(); // upload what was painted in this stroke
+            _lastUvByKey.Clear();
             if (_points.Count > 0 && _paintCube != null)
-                StartCoroutine(PaintStore.Save(_paintCube, _paintFace, PlayerId, _strokeColor, _strokeRadius, _points.ToArray()));
+                StartCoroutine(PaintStore.Save(_paintCube, _paintFace, PlayerId, _strokeColor, _strokeRadius, _points.ToArray(), _pointTris.ToArray()));
             _points.Clear();
+            _pointTris.Clear();
         }
 
         // Ends the drawing: picks an effect, locks the object, saves the state and leaves paint mode.
@@ -334,7 +513,7 @@ namespace StarterAssets
         // Turns the orbit camera to look at a side. Only in whole-object mode (one-side mode uses the claimed side).
         void SnapView(int side)
         {
-            if (_paintCube == null || _paintCube.OneSide) return;
+            if (_paintCube == null) return;
             Vector3 forward = -_paintCube.SideDirection(side);
             Vector3 up = Mathf.Abs(forward.y) > 0.9f ? Vector3.forward : Vector3.up;
             Quaternion look = Quaternion.LookRotation(forward, up);
@@ -377,11 +556,13 @@ namespace StarterAssets
         void ExitPaint()
         {
             FlushStroke();
+            _paintCube?.HideRegionOutline();
+            _paintCube?.HideRegionHover();
             SetPlayerVisible(true);
             _paintMode = false;
             _paintCube = null;
             _paintFace = -1;
-            _hasLast = false;
+            _lastUvByKey.Clear();
             _drag = Drag.None;
 
             _paintCam.enabled = false;
@@ -504,6 +685,23 @@ namespace StarterAssets
 
         void OnGUI()
         {
+            if (_choosingMode)
+            {
+                OutlinedLabel(new Rect(16, 14, 900, 30), "First to draw here: choose how this object is shared", 18);
+                DrawOutlined(ModeToggleRect, new Color(0.2f, 0.35f, 0.6f));
+                OutlinedLabel(new Rect(ModeToggleRect.x + 40, ModeToggleRect.y + 8, ModeToggleRect.width, 30),
+                    _modeOneSide ? "One side" : "Free draw", 18);
+                DrawOutlined(ModeStartRect, new Color(0.2f, 0.55f, 0.3f));
+                OutlinedLabel(new Rect(ModeStartRect.x + 80, ModeStartRect.y + 8, ModeStartRect.width, 30), "Start", 18);
+                return;
+            }
+
+            if (_selecting)
+            {
+                OutlinedLabel(new Rect(16, 14, 900, 30), "SELECT a side: hover to preview, LMB to choose, RMB rotate, E / Esc cancel", 18);
+                return;
+            }
+
             if (_paintMode)
             {
                 string mode = _paintCube != null && _paintCube.OneSide ? "side " + _paintFace : "whole object";
@@ -549,8 +747,7 @@ namespace StarterAssets
                 for (int i = 0; i < ViewNames.Length; i++)
                 {
                     Rect r = ViewRect(i);
-                    bool locked = _paintCube != null && _paintCube.OneSide;
-                    DrawOutlined(r, locked ? new Color(0.3f, 0.3f, 0.3f) : new Color(0.2f, 0.35f, 0.6f));
+                        DrawOutlined(r, new Color(0.2f, 0.35f, 0.6f));
                     OutlinedLabel(new Rect(r.x + 14, r.y + 4, r.width, 26), ViewNames[i], 14);
                 }
 

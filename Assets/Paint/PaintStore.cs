@@ -9,7 +9,7 @@ using UnityEngine;
 // Holds the side claims, the stroke log, and the finished origami with their pose.
 public static class PaintStore
 {
-    [Table("claims")]
+    [Table("claims_v2")] // new table: claims are now per region (side x left/right per mesh)
     class ClaimRow
     {
         [PrimaryKey, AutoIncrement] public int Id { get; set; }
@@ -18,7 +18,7 @@ public static class PaintStore
         public string PlayerId { get; set; }
     }
 
-    [Table("strokes")]
+    [Table("strokes_v2")] // new table: the paint layout changed, old rows do not match
     class StrokeRow
     {
         [PrimaryKey, AutoIncrement] public int Id { get; set; }
@@ -28,6 +28,14 @@ public static class PaintStore
         public string Color { get; set; }
         public int Radius { get; set; }
         public string PointsJson { get; set; }
+        public string TrisJson { get; set; }
+    }
+
+    [Table("modes")]
+    class ModeRow
+    {
+        [PrimaryKey] public string CubeId { get; set; }
+        public bool OneSide { get; set; }
     }
 
     [Table("finished")]
@@ -47,6 +55,7 @@ public static class PaintStore
     }
 
     [Serializable] class PointList { public Vector2[] items; }
+    [Serializable] class IntList { public int[] items; }
 
     static SQLiteConnection _db;
     static SQLiteConnection Db
@@ -59,48 +68,72 @@ public static class PaintStore
                 _db.CreateTable<ClaimRow>();
                 _db.CreateTable<StrokeRow>();
                 _db.CreateTable<FinishedRow>();
+                _db.CreateTable<ModeRow>();
             }
             return _db;
         }
     }
 
-    // One side per player per object. Returns the player's side, a random free side, or -1 if none is left.
-    public static IEnumerator Claim(PaintableCube cube, string playerId, Action<int> done)
-    {
-        done(ClaimSide(cube, playerId));
-        yield break;
-    }
-
-    static int ClaimSide(PaintableCube cube, string playerId)
+    // The player claims one region of this object. Returns the region, or -1 if it is taken
+    // by someone else or the player already has a different region here.
+    public static IEnumerator ClaimRegion(PaintableCube cube, string playerId, int region, Action<int> done)
     {
         string cubeId = cube.CubeId;
         var mine = Db.Table<ClaimRow>().FirstOrDefault(r => r.CubeId == cubeId && r.PlayerId == playerId);
         if (mine != null)
         {
-            cube.RecordClaim(mine.Side, playerId);
-            return mine.Side;
+            done(mine.Side == region ? region : -1);
+            yield break;
         }
 
-        var taken = new HashSet<int>(Db.Table<ClaimRow>().Where(r => r.CubeId == cubeId).Select(r => r.Side));
-        var free = new List<int>();
-        for (int s = 0; s < 6; s++)
-            if (!taken.Contains(s)) free.Add(s);
-        if (free.Count == 0) return -1;
+        bool taken = Db.Table<ClaimRow>().Any(r => r.CubeId == cubeId && r.Side == region);
+        if (taken)
+        {
+            done(-1);
+            yield break;
+        }
 
-        int pick = free[UnityEngine.Random.Range(0, free.Count)];
-        Db.Insert(new ClaimRow { CubeId = cubeId, Side = pick, PlayerId = playerId });
-        cube.RecordClaim(pick, playerId);
-        return pick;
+        Db.Insert(new ClaimRow { CubeId = cubeId, Side = region, PlayerId = playerId });
+        done(region);
+    }
+
+    // The region this player already claimed on the object, or -1.
+    public static int MyRegion(PaintableCube cube, string playerId)
+    {
+        string cubeId = cube.CubeId;
+        var mine = Db.Table<ClaimRow>().FirstOrDefault(r => r.CubeId == cubeId && r.PlayerId == playerId);
+        return mine != null ? mine.Side : -1;
+    }
+
+    // Who owns a region of this object (null if it is free).
+    public static string RegionOwner(PaintableCube cube, int region)
+    {
+        string cubeId = cube.CubeId;
+        return Db.Table<ClaimRow>().FirstOrDefault(r => r.CubeId == cubeId && r.Side == region)?.PlayerId;
+    }
+
+    // The mode of an object, set by the first person who interacts with it. False if not chosen yet.
+    public static bool HasMode(PaintableCube cube, out bool oneSide)
+    {
+        var row = Db.Table<ModeRow>().FirstOrDefault(r => r.CubeId == cube.CubeId);
+        oneSide = row != null && row.OneSide;
+        return row != null;
+    }
+
+    public static void SetMode(PaintableCube cube, bool oneSide)
+    {
+        Db.InsertOrReplace(new ModeRow { CubeId = cube.CubeId, OneSide = oneSide });
     }
 
     // Adds one finished stroke to the log.
-    public static IEnumerator Save(PaintableCube cube, int side, string playerId, Color color, int radius, Vector2[] points)
+    public static IEnumerator Save(PaintableCube cube, int side, string playerId, Color color, int radius, Vector2[] points, int[] tris)
     {
         Db.Insert(new StrokeRow
         {
             CubeId = cube.CubeId, Side = side, PlayerId = playerId,
             Color = ColorUtility.ToHtmlStringRGB(color), Radius = radius,
-            PointsJson = JsonUtility.ToJson(new PointList { items = points })
+            PointsJson = JsonUtility.ToJson(new PointList { items = points }),
+            TrisJson = JsonUtility.ToJson(new IntList { items = tris })
         });
         yield break;
     }
@@ -112,7 +145,8 @@ public static class PaintStore
         foreach (var s in Db.Table<StrokeRow>().Where(r => r.CubeId == cubeId).OrderBy(r => r.Id).ToList())
         {
             if (ColorUtility.TryParseHtmlString("#" + s.Color, out Color c))
-                cube.ReplayStroke(JsonUtility.FromJson<PointList>(s.PointsJson).items, c, s.Radius);
+                cube.ReplayStroke(JsonUtility.FromJson<PointList>(s.PointsJson).items,
+                    string.IsNullOrEmpty(s.TrisJson) ? null : JsonUtility.FromJson<IntList>(s.TrisJson).items, c, s.Radius);
         }
 
         var fin = Db.Table<FinishedRow>().FirstOrDefault(r => r.CubeId == cubeId);
