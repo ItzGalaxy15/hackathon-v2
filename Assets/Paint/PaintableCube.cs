@@ -23,7 +23,6 @@ public class PaintableCube : MonoBehaviour
     static readonly Vector3[] Axes = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
 
     int[][] _triRegions;   // per mesh: region of each triangle = mesh x side x left/right
-    readonly string[] _sideOwner = new string[6]; // player id per side, null = free
     Texture2D _texture;
     int[] _owner;        // per texel: the triangle key that owns it (-1 = nothing)
     int[] _owner2;       // per texel: a second triangle that overlaps there (folded layers)
@@ -458,28 +457,6 @@ public class PaintableCube : MonoBehaviour
         int axis = (ax >= ay && ax >= az) ? 0 : (ay >= az ? 1 : 2);
         bool positive = n[axis] >= 0;
         return axis * 2 + (positive ? 0 : 1);
-    }
-
-    // One side per player: returns their side (same every time), or a random free side, or -1 if none left.
-    public int ClaimSide(string playerId)
-    {
-        for (int i = 0; i < 6; i++)
-            if (_sideOwner[i] == playerId) return i;
-
-        var free = new List<int>();
-        for (int i = 0; i < 6; i++)
-            if (_sideOwner[i] == null) free.Add(i);
-        if (free.Count == 0) return -1;
-
-        int pick = free[Random.Range(0, free.Count)];
-        _sideOwner[pick] = playerId;
-        return pick;
-    }
-
-    // Records a claim that was saved elsewhere (e.g. the local store) so local state matches.
-    public void RecordClaim(int side, string playerId)
-    {
-        if (side >= 0 && side < 6) _sideOwner[side] = playerId;
     }
 
     // Regions of every triangle, from the Regions list (matched by plane name).
@@ -1090,11 +1067,6 @@ public class PaintableCube : MonoBehaviour
         int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) / Mathf.Max(1, radius * 0.5f)));
         for (int s = 0; s <= steps; s++)
             Stamp(tex, Vector2.Lerp(a, b, s / (float)steps), radius, color, bounds);
-    }
-
-    static void Stamp(Texture2D tex, Vector2 center, int r, Color color)
-    {
-        Stamp(tex, center, r, color, new Rect(0f, 0f, TextureSize, TextureSize));
     }
 
     static void Stamp(Texture2D tex, Vector2 center, int r, Color color, Rect bounds)
