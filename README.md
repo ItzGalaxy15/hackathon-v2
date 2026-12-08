@@ -74,18 +74,28 @@ A city you walk through, with origami birds you can paint together. A user or mu
 - After finishing, a new blank copy spawns at the original spot after **Respawn Delay**. The copy gets the same settings, Animator, and Regions list.
 - On start, finished objects are restored at their saved pose and keep flying. If the base origami has flown away, a fresh blank one is placed on its spot.
 
-## Setup
+## Opening the project in Unity
 
-1. Open the project in **Unity 6000.3.9f1** (the first open downloads the packages, including the SQLite package from GitHub).
-2. Open `Assets/Scenes/ENV_DEV.unity`.
-3. The Player has `ThirdPersonController`, `StarterAssetsInputs`, `PlayerInput`, `CubePaintTool`, and `CameraCollision` on its camera pivot.
-4. On the origami or bird, set on the **Paintable Cube** component:
-   - **Regions:** plane names and region numbers (see above).
-   - **Respawn Prefab:** `Assets/Origami/origami.fbx` (the model from the Project window, not the scene object).
-   - **Finish Effects** and **Spawn Effect** (particle prefabs, optional).
-   - The model's **Read/Write Enabled** must be on (Model tab, Advanced) for painting.
-5. On a flying object, add **Origami Flight Path** and set its **Flight Boundary** to `Fly_Collision`. Make sure `Fly_Collision` is big enough for the object.
-6. Press Play. Press **E** on an origami to start.
+### What you need
+
+- **Unity Hub** (unity.com/download) with editor **6000.3.9f1** (Installs tab → Install Editor if it is missing)
+
+### Clone and fetch the large files
+
+First create an empty folder on your desktop or anywhere you'd like. Then open up powershell or command prompt in that folder and do the following:
+```powershell
+git lfs install
+git clone https://github.com/ItzGalaxy15/hackathon-v2.git
+cd hackathon-v2
+git lfs pull
+```
+
+### Open it in Unity
+
+1. In Unity Hub, go to **Projects** → **Add** → **Add project from disk**.
+2. Select the `hackathon-v2` folder and open it with **6000.3.9f1**.
+3. The first open downloads the packages (including the SQLite package from GitHub) and builds the `Library` folder. This needs internet and takes a few minutes.
+4. Open `Assets/Scenes/ENV_DEV.unity`.
 
 ### Controls
 
